@@ -27,7 +27,7 @@ class AndroidArticleActionsTest {
 
         val enclosure = Enclosure(
             id = 10L, articleId = 1L, url = "https://example.test/audio.mp3",
-            mimeType = "audio/mpeg", sizeBytes = null, remoteMediaProgressionSeconds = 0,
+            mimeType = "audio/mpeg", sizeBytes = null, remoteMediaProgressionSeconds = 0uL,
             mediaKind = MediaKind.AUDIO,
         )
         for (added in listOf(false, true)) {

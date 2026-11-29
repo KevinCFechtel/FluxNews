@@ -1210,6 +1210,9 @@
         <source>Play</source>
         <target state="translated">Reproducir</target>
       </trans-unit>
+      <trans-unit id="Play Audio" xml:space="preserve">
+        <source>Play Audio</source>
+      </trans-unit>
       <trans-unit id="Playback progress" xml:space="preserve">
         <source>Playback progress</source>
         <target state="translated">Progreso da reprodución</target>

@@ -160,7 +160,7 @@ class AndroidArticleAudioPlaybackTest {
                     url = "https://example.test/$id.mp3",
                     mimeType = "audio/mpeg",
                     sizeBytes = null,
-                    remoteMediaProgressionSeconds = 0,
+                    remoteMediaProgressionSeconds = 0uL,
                     mediaKind = MediaKind.AUDIO,
                 )
             },
