@@ -43,6 +43,7 @@ jobs:
             .github/workflows/apple.yml \
             .github/workflows/dependency-security.yml \
             .github/workflows/release.yml \
+            .github/workflows/android-signing-diagnostic.yml \
             .github/workflows/fdroid-native.yml \
             .github/workflows/release-scripts.yml
       - name: Check shell syntax

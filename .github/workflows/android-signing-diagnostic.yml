@@ -11,28 +11,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sign:
-    name: Build and verify developer-signed APK
+  build:
+    name: Build unsigned diagnostic APK (no signing secrets)
+    if: ${{ github.repository == 'KevinCFechtel/FluxNews' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    environment: release-testing
+    outputs:
+      version_name: ${{ steps.build.outputs.version_name }}
+      version_code: ${{ steps.build.outputs.version_code }}
     env:
       ANDROID_NDK_VERSION: "29.0.14206865"
-      KEYSTORE_BASE64: "${{ secrets.KEYSTORE_BASE64 }}"
-      KEYSTORE_PASSWORD: "${{ secrets.KEYSTORE_PASSWORD }}"
-      KEY_PASSWORD: "${{ secrets.KEY_PASSWORD }}"
-      KEY_ALIAS: "${{ secrets.KEY_ALIAS }}"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
           submodules: recursive
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
           cache: gradle
 
-      - uses: android-actions/setup-android@v4.0.4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
 
@@ -61,16 +62,55 @@ jobs:
           ./android/Build/build-app.sh productionRelease "${BUILD_NUMBER}" "${VERSION_NAME}"
           apk="android/app/build/outputs/apk/production/release/app-production-release-unsigned.apk"
           test -s "${apk}"
-          echo "apk=${apk}" >> "${GITHUB_OUTPUT}"
           echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
           echo "version_code=${BUILD_NUMBER}" >> "${GITHUB_OUTPUT}"
 
+      - name: Preserve unsigned APK for the isolated signer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-signing-diagnostic-unsigned
+          path: android/app/build/outputs/apk/production/release/app-production-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    name: Approve and sign diagnostic APK
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release-testing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: Build/sign-release-apk.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-signing-diagnostic-unsigned
+          path: unsigned
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: "build-tools;37.0.0"
       - name: Sign APK and verify developer certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
         run: |
-          bash Build/sign-release-apk.sh             "${{ steps.build.outputs.apk }}"             "${{ steps.build.outputs.version_name }}"             "${{ steps.build.outputs.version_code }}"
+          bash Build/sign-release-apk.sh \
+            unsigned/app-production-release-unsigned.apk "$VERSION_NAME" "$VERSION_CODE"
 
       - name: Upload signed diagnostic artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: android-signing-diagnostic
           path: |

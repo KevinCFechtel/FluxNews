@@ -30,8 +30,8 @@ jobs:
       ios_code: ${{ steps.check.outputs.ios_code }}
       macos_code: ${{ steps.check.outputs.macos_code }}
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: main, fetch-depth: 0}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: main, fetch-depth: 0, persist-credentials: false}
       - id: check
         env:
           SHA: ${{ inputs.source_sha }}
@@ -59,8 +59,8 @@ jobs:
     needs: preflight
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}"}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ needs.preflight.outputs.sha }}", persist-credentials: false}
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
@@ -76,8 +76,8 @@ jobs:
     needs: preflight
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}"}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ needs.preflight.outputs.sha }}", persist-credentials: false}
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
@@ -90,8 +90,8 @@ jobs:
     needs: preflight
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}"}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ needs.preflight.outputs.sha }}", persist-credentials: false}
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: "1.99.1"
@@ -104,11 +104,11 @@ jobs:
     needs: preflight
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}", submodules: recursive}
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ needs.preflight.outputs.sha }}", submodules: recursive, persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: {distribution: temurin, java-version: '17'}
-      - uses: android-actions/setup-android@v4.0.4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with: {packages: platform-tools}
       - name: Prepare SDK and NDK
         run: |
@@ -142,9 +142,9 @@ jobs:
     needs: [fdroid, fdroid-repeat]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: fdroid-native-recipe-diagnostics, path: first}
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: fdroid-native-repeat, path: second}
       - name: Compare two independent builds
         run: |
@@ -158,23 +158,33 @@ jobs:
     if: "${{ !cancelled() && inputs.mode == 'release' && (inputs.scope == 'android' || inputs.scope == 'all') && needs.security.result == 'success' && needs.rust.result == 'success' && needs.fdroid.result == 'success' && needs.android-tests.result == 'success' && needs.compare.result == 'success' }}"
     needs: [preflight, security, rust, android-tests, fdroid, compare]
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: release-testing
-    env:
-      KEYSTORE_BASE64: "${{ secrets.KEYSTORE_BASE64 }}"
-      KEYSTORE_PASSWORD: "${{ secrets.KEYSTORE_PASSWORD }}"
-      KEY_PASSWORD: "${{ secrets.KEY_PASSWORD }}"
-      KEY_ALIAS: "${{ secrets.KEY_ALIAS }}"
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}"}
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: Build/sign-release-apk.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: {name: fdroid-native-recipe-diagnostics, path: unsigned}
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: {distribution: temurin, java-version: '17'}
-      - uses: android-actions/setup-android@v4.0.4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with: {packages: "build-tools;37.0.0"}
-      - run: bash Build/sign-release-apk.sh "unsigned/tmp/de.circle_dev.flux_news_${{ needs.preflight.outputs.android_code }}.apk" "${{ inputs.version_name }}" "${{ needs.preflight.outputs.android_code }}"
-      - uses: actions/upload-artifact@v7
+      - name: Sign validated APK and verify developer certificate
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ needs.preflight.outputs.android_code }}
+        run: |
+          bash Build/sign-release-apk.sh \
+            "unsigned/tmp/de.circle_dev.flux_news_${VERSION_CODE}.apk" "$VERSION_NAME" "$VERSION_CODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: flux-android-signed
           path: dist/android/github/*
@@ -183,19 +193,21 @@ jobs:
     if: "${{ always() && !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && needs.security.result == 'success' && needs.rust.result == 'success' && (inputs.scope != 'android' && inputs.scope != 'all' || needs.android-tests.result == 'success' && needs.sign-android.result == 'success') && (inputs.scope != 'ios' && inputs.scope != 'all' || needs.ios.result == 'success') && (inputs.scope != 'macos' && inputs.scope != 'all' || needs.macos.result == 'success') }}"
     needs: [preflight, security, rust, android-tests, ios, macos, fdroid, fdroid-repeat, compare, sign-android]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release-testing
     permissions: {contents: write}
-    env:
-      GH_TOKEN: "${{ github.token }}"
-      SHA: "${{ needs.preflight.outputs.sha }}"
-      SCOPE: "${{ inputs.scope }}"
-      VERSION: "${{ inputs.version_name }}"
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: "${{ needs.preflight.outputs.sha }}", fetch-depth: 0}
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ needs.preflight.outputs.sha }}", fetch-depth: 0, persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: "${{ inputs.scope == 'android' || inputs.scope == 'all' }}"
         with: {name: flux-android-signed, path: artifacts}
       - name: Publish one release with immutable platform tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.preflight.outputs.sha }}
+          SCOPE: ${{ inputs.scope }}
+          VERSION: ${{ inputs.version_name }}
         run: |
           set -euo pipefail
           if [[ "$SCOPE" == all ]]; then

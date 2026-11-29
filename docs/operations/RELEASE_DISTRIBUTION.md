@@ -101,6 +101,56 @@ All final scripts should print a concise release summary containing:
 - signing identity/certificate fingerprint where safe and useful;
 - whether publication occurred.
 
+### GitHub Actions signing and publication boundary
+
+The Android signing workflows use the existing **`release-testing` environment**.
+Its repository settings must allow only the `main` branch, require an explicit
+owner/reviewer approval and disallow administrator bypass. A solo owner may
+approve their own deployment; enabling self-review prevention requires another
+trusted reviewer.
+
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD` and `KEY_ALIAS` must exist
+**only as environment secrets**, not as duplicate repository secrets. Moving
+these values does not change the Android signing identity. Keep the original
+keystore and passwords in a separate encrypted backup; GitHub cannot reveal
+existing secret values for recovery.
+
+- `.github/workflows/android-signing-diagnostic.yml` is a manual, main-only
+  diagnostic: a secret-free build job uploads only its unsigned APK, then an
+  isolated, environment-protected job downloads that APK from the same workflow
+  run and signs it. Both jobs use the immutable dispatch SHA. The signed
+  diagnostic remains an Actions artifact, not a GitHub Release.
+- `.github/workflows/release.yml` retains its exact-candidate tests, RustSec and
+  F-Droid/reproducibility gates. Only after those gates pass does its protected
+  signing job receive the unsigned APK. Signing does not repeat the build.
+- Both signing jobs check out only the canonical `Build/sign-release-apk.sh`,
+  install Java/Android build tools without Gradle caches, Rust, NDK or application
+  builds, and inject the four secrets only into the signing step. They validate
+  APK identity before using the key and verify the final APK identity and the
+  established certificate fingerprint afterward. The temporary keystore is
+  private and removed on exit.
+- The release publisher also uses `release-testing`, so publication is an
+  explicitly approved deployment for every platform. Depending on which jobs
+  are awaiting approval, GitHub may require another approval after Android
+  signing. Validation-only dispatches neither sign nor publish.
+- External Actions directly used by the release and diagnostic workflows are
+  pinned to full commit SHAs, with their version tags retained as comments for
+  reviewed Dependabot updates. Their checkouts do not persist Git credentials;
+  the publisher explicitly exposes `GH_TOKEN` only to its promotion step.
+
+Before approving a deployment, review the workflow/source changes and the
+requested candidate SHA, not just a green test result. Step-scoped secrets are
+not a sandbox against malicious earlier steps in the same job, which is why
+application builds and signing run on separate GitHub-hosted runners. The
+protected environment remains a review boundary, not proof that approved code
+or third-party tooling is free of malicious behavior.
+
+The existing cheap release-contract CI checks the diagnostic workflow as well
+as the release workflow: Action pins, non-persisted checkout credentials,
+separate build/sign jobs, step-scoped secrets, environment-gated publication and
+pre-sign APK identity validation. These checks do not themselves perform a
+signing run or authorize publication.
+
 ## Android release promotion policy (decision: 18 October 2026)
 
 > **Binding release policy; orchestration implemented.** This policy applies to
