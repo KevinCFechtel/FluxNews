@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -177,6 +178,7 @@ internal class AndroidArticleTimelineStore private constructor(
     private val minifluxEntryUrlLoader: suspend (Long, Long) -> String,
     private val saveToServiceWriter: suspend (Long, Long) -> AndroidSaveToServiceOutcome,
     private val listeningListWriter: suspend (Long, Long, Boolean) -> Unit,
+    private val playbackStarter: suspend (Long, Long) -> Unit,
     private val mediaDownloadWriter: suspend (Long, Long, DownloadState?) -> Unit,
     private val transferReconciler: suspend (Long) -> Unit,
     private val transferRevision: StateFlow<Long>?,
@@ -186,6 +188,7 @@ internal class AndroidArticleTimelineStore private constructor(
     internal constructor(
         coreRuntime: AndroidCoreRuntime,
         transferCoordinator: AndroidMediaTransferCoordinator? = null,
+        playbackCoordinator: AndroidMediaPlaybackCoordinator,
     ) : this(
         pageLoader = { query, includeTotal ->
             coreRuntime.local { core -> core.articlePage(query, includeTotal) }
@@ -281,6 +284,9 @@ internal class AndroidArticleTimelineStore private constructor(
             }
             Unit
         },
+        playbackStarter = { generation, enclosureId ->
+            playbackCoordinator.play(enclosureId, expectedSessionGeneration = generation)
+        },
         mediaDownloadWriter = { generation, enclosureId, state ->
             coreRuntime.localForGeneration(generation) { core ->
                 when (state) {
@@ -329,6 +335,7 @@ internal class AndroidArticleTimelineStore private constructor(
             AndroidSaveToServiceOutcome.Saved
         },
         listeningListWriter: suspend (Long, Long, Boolean) -> Unit = { _, _, _ -> },
+        playbackStarter: suspend (Long, Long) -> Unit = { _, _ -> },
         mediaDownloadWriter: suspend (Long, Long, DownloadState?) -> Unit = { _, _, _ -> },
         transferReconciler: suspend (Long) -> Unit = { _ -> },
         transferRevision: StateFlow<Long>? = null,
@@ -348,6 +355,7 @@ internal class AndroidArticleTimelineStore private constructor(
         minifluxEntryUrlLoader,
         saveToServiceWriter,
         listeningListWriter,
+        playbackStarter,
         mediaDownloadWriter,
         transferReconciler,
         transferRevision,
@@ -764,15 +772,37 @@ internal class AndroidArticleTimelineStore private constructor(
 
 
     fun requestSetListeningList(articleId: Long, enabled: Boolean) {
-        val generation = activeSessionGeneration() ?: return
-        explicitActionScope.launch {
+        requestListeningListMembership(articleId, enabled)
+    }
+
+    fun requestPlayAudio(
+        articleId: Long,
+        enclosureId: Long,
+        expectedSessionGeneration: Long? = mutableState.value.sessionGeneration,
+    ): Job? {
+        val state = mutableState.value
+        val generation = expectedSessionGeneration ?: return null
+        if (state.sessionGeneration != generation || activeSessionGeneration() != generation) return null
+        if (state.mediaActionStates[articleId]?.audioEnclosures?.none { it.id == enclosureId } != false) return null
+        return requestListeningListMembership(articleId, enabled = true, enclosureId = enclosureId, sessionGeneration = generation)
+    }
+
+    private fun requestListeningListMembership(
+        articleId: Long,
+        enabled: Boolean,
+        enclosureId: Long? = null,
+        sessionGeneration: Long? = activeSessionGeneration(),
+    ): Job? {
+        val generation = sessionGeneration ?: return null
+        return explicitActionScope.launch {
+            if (activeSessionGeneration() != generation) return@launch
             val result = runCatching {
                 listeningListWriter(generation, articleId, enabled)
             }
             if (activeSessionGeneration() != generation) return@launch
             if (result.isSuccess) {
-                runCatching { transferReconciler(generation) }
                 mutableState.update { state ->
+                    if (state.sessionGeneration != generation) return@update state
                     val current = state.mediaActionStates[articleId] ?: return@update state
                     state.copy(
                         mediaActionStates = state.mediaActionStates + (
@@ -780,9 +810,17 @@ internal class AndroidArticleTimelineStore private constructor(
                         ),
                     )
                 }
+                // Core applies the regular add/auto-download policy first. Playback
+                // need not wait for a transfer; a start failure keeps the durable add.
+                val playbackResult = runCatching {
+                    if (enclosureId != null) playbackStarter(generation, enclosureId)
+                }
+                runCatching { transferReconciler(generation) }
+                if (activeSessionGeneration() != generation) return@launch
                 mutableFeedback.tryEmit(AndroidTimelineHaptic.Confirmation)
                 mutableActionMessages.emit(
-                    if (enabled) "Added to Listening List." else "Removed from Listening List.",
+                    if (playbackResult.isFailure) "Media playback failed."
+                    else if (enabled) "Added to Listening List." else "Removed from Listening List.",
                 )
             } else {
                 mutableActionMessages.emit("Listening List could not be updated.")

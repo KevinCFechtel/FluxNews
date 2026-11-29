@@ -1024,6 +1024,19 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
                 backgroundColor: .systemPurple
             )
 
+        case .playAudio:
+            guard IOSArticleAudioPresentation.hasAudio(audioActionStates[articleID]) else { return nil }
+            let action = UIContextualAction(
+                style: .normal,
+                title: String(localized: "Play Audio")
+            ) { [weak self] _, _, completion in
+                self?.onArticleMediaAction?(item.article, .configuredPlayAudio)
+                completion(true)
+            }
+            action.image = UIImage(systemName: "play.fill")
+            action.backgroundColor = .systemTeal
+            return action
+
         case .listeningList:
             guard let state = audioActionStates[articleID],
                   !state.audioEnclosures.isEmpty else {
@@ -1204,7 +1217,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
     ) -> [UIMenuElement] {
         var actions: [UIMenuElement] = [
             UIAction(
-                title: String(localized: "Play"),
+                title: String(localized: "Play Audio"),
                 image: UIImage(systemName: "play.fill")
             ) { [weak self] _ in
                 self?.onArticleMediaAction?(

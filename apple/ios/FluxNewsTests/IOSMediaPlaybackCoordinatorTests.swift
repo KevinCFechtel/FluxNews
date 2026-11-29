@@ -21,6 +21,8 @@ private final class FakeIOSPlaybackCoreAccess: IOSMediaPlaybackCoreAccessing {
     var playbackStateRequests: [Int64] = []
     var artworkData: Data?
     var prepareError: Error?
+    var onPrepare: (() -> Void)?
+    var onChapters: (() -> Void)?
     var checkpoints: [(Int64, UInt64, UInt64?)] = []
     var completedCalls: [(Int64, UInt64?)] = []
     var restarted: [Int64] = []
@@ -62,6 +64,7 @@ private final class FakeIOSPlaybackCoreAccess: IOSMediaPlaybackCoreAccessing {
 
     func preparePlayback(enclosureID: Int64) async throws -> PlaybackPreparation {
         if let prepareError { throw prepareError }
+        onPrepare?()
         return preparation
     }
 
@@ -71,7 +74,8 @@ private final class FakeIOSPlaybackCoreAccess: IOSMediaPlaybackCoreAccessing {
     }
 
     func chapters(enclosureID: Int64) async throws -> [MediaChapter] {
-        chaptersValue
+        onChapters?()
+        return chaptersValue
     }
 
     func artworkSource(enclosureID: Int64) async -> MediaArtworkSource? {
@@ -184,10 +188,12 @@ private final class FakeIOSAudioSession: IOSMediaAudioSessionManaging {
     private(set) var activateCount = 0
     private(set) var deactivateCount = 0
     var activationError: Error?
+    var onActivate: (() -> Void)?
 
     func activate() async throws {
         activateCount += 1
         if let activationError { throw activationError }
+        onActivate?()
     }
 
     func deactivateIfIdle() {
@@ -214,6 +220,33 @@ private final class FakeIOSNowPlayingInfoCenter: IOSNowPlayingInfoPublishing {
 
 @MainActor
 final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
+    func testPlaybackDoesNotStartAfterSessionRetiresDuringPreparationOrActivation() async {
+        for stage in ["prepare", "chapters", "activate"] {
+            let core = FakeIOSPlaybackCoreAccess()
+            let engine = FakeIOSPlaybackEngine()
+            let audio = FakeIOSAudioSession()
+            let coordinator = makeCoordinator(core: core, engine: engine, audio: audio)
+            let retire: () -> Void = { [weak coordinator] in coordinator?.detach() }
+            switch stage {
+            case "prepare": core.onPrepare = { retire() }
+            case "chapters": core.onChapters = { retire() }
+            default: audio.onActivate = { retire() }
+            }
+            do {
+                try await coordinator.play(enclosureID: 7)
+                XCTFail("A retired session must not start playback at \(stage).")
+            } catch {
+                guard case IOSMediaPlaybackError.sessionUnavailable = error else {
+                    XCTFail("Unexpected error: \(error)")
+                    continue
+                }
+            }
+            XCTAssertFalse(engine.isPlaying)
+            XCTAssertNil(coordinator.activeEnclosureID)
+            if stage != "activate" { XCTAssertNil(engine.loadedURL) }
+        }
+    }
+
     private func makeCoordinator(
         core: FakeIOSPlaybackCoreAccess,
         engine: FakeIOSPlaybackEngine,
@@ -550,6 +583,14 @@ final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
 
         coordinator.setPlaybackRate(.nan)
         XCTAssertEqual(engine.rate, 0.5)
+
+        // Preserve the actual selectable rates, not just their displayed text.
+        // The 0.1 increment controls must also work from a fractional preset.
+        for rate in [0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 0.85, 1.15] {
+            coordinator.setPlaybackRate(rate)
+            XCTAssertEqual(engine.rate, rate, accuracy: 0.000_001)
+            XCTAssertEqual(state.playbackRate, rate, accuracy: 0.000_001)
+        }
     }
 
     func testPreparePublishesResolvedRemotePlaybackSource() async throws {

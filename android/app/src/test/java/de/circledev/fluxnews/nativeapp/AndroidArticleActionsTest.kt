@@ -7,8 +7,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.flux_uniffi.ArticleSummary
 import uniffi.flux_uniffi.DownloadState
+import uniffi.flux_uniffi.Enclosure
+import uniffi.flux_uniffi.MediaKind
 
 class AndroidArticleActionsTest {
+    @Test
+    fun playAudioIsConditionalAndConfigurableWithoutChangingDefaults() {
+        val action = AndroidArticleSwipeAction.PlayAudio
+        assertEquals(action, AndroidArticleSwipeAction.fromStoredValue("playAudio"))
+        assertFalse(AndroidArticleActionPolicy.isSwipeActionAvailable(action, article(), hasAudio = true))
+        assertFalse(AndroidArticleActionPolicy.isSwipeActionAvailable(action, article(), hasAudio = false, mediaActionsEnabled = true))
+        assertTrue(AndroidArticleActionPolicy.isSwipeActionAvailable(action, article(), hasAudio = true, mediaActionsEnabled = true))
+        val configured = AndroidArticleSwipeConfiguration.Default.setting(
+            action, AndroidArticleSwipeSide.Trailing, AndroidArticleSwipeSlot.Additional,
+        )
+        assertEquals(action, configured.additionalAction(AndroidArticleSwipeSide.Trailing))
+        assertEquals(AndroidArticleSwipeAction.StarUnstar, configured.fullSwipeAction(AndroidArticleSwipeSide.Trailing))
+        assertEquals(AndroidArticleSwipeAction.ReadUnread, AndroidArticleSwipeConfiguration.Default.fullSwipeAction(AndroidArticleSwipeSide.Leading))
+
+        val enclosure = Enclosure(
+            id = 10L, articleId = 1L, url = "https://example.test/audio.mp3",
+            mimeType = "audio/mpeg", sizeBytes = null, remoteMediaProgressionSeconds = 0uL,
+            mediaKind = MediaKind.AUDIO,
+        )
+        for (added in listOf(false, true)) {
+            val actions = AndroidArticleActionPolicy.contextActions(
+                article(),
+                AndroidArticleMediaActionState(true, added, listOf(enclosure)),
+            )
+            assertTrue(AndroidArticleContextAction.PlayAudio in actions)
+            assertTrue(AndroidArticleContextAction.ListeningList in actions)
+        }
+        assertFalse(AndroidArticleContextAction.PlayAudio in AndroidArticleActionPolicy.contextActions(article()))
+    }
+
     @Test
     fun conditionalOuterSwipeActionIsOmittedWithoutPromotingInnerAction() {
         val configuration = AndroidArticleSwipeConfiguration(

@@ -13,7 +13,7 @@ internal enum class AndroidArticlePreviewLines(val lineCount: Int, val displayNa
 internal enum class AndroidArticleSwipeSide { Leading, Trailing }
 internal enum class AndroidArticleSwipeSlot { FullSwipe, Additional }
 internal enum class AndroidArticleSwipeAction(val storedValue: String, val displayName: String) {
-    ReadUnread("readUnread", "Read / Unread"), StarUnstar("starUnstar", "Star / Unstar"), OpenOriginal("openOriginal", "Open Original"), OpenMiniflux("openMiniflux", "Open in Miniflux"), Comments("comments", "Open Comments"), Share("share", "Share"), SaveToService("saveToService", "Save to Third-Party Service"), ListeningList("listeningList", "Listening List"), DownloadAudio("downloadAudio", "Download Audio");
+    ReadUnread("readUnread", "Read / Unread"), StarUnstar("starUnstar", "Star / Unstar"), OpenOriginal("openOriginal", "Open Original"), OpenMiniflux("openMiniflux", "Open in Miniflux"), Comments("comments", "Open Comments"), Share("share", "Share"), SaveToService("saveToService", "Save to Third-Party Service"), ListeningList("listeningList", "Listening List"), PlayAudio("playAudio", "Play Audio"), DownloadAudio("downloadAudio", "Download Audio");
     companion object { fun fromStoredValue(value: String?) = value?.let { stored -> entries.firstOrNull { it.storedValue == stored } } }
 }
 

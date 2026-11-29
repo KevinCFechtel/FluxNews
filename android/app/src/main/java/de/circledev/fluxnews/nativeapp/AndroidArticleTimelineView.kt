@@ -76,6 +76,9 @@ internal fun AndroidArticleTimeline(
     var pendingDownloadChoice by remember {
         mutableStateOf<AndroidArticleMediaActionState?>(null)
     }
+    var pendingPlaybackChoice by remember(sessionGeneration) {
+        mutableStateOf<AndroidArticleMediaActionState?>(null)
+    }
     val errorMessage = state.errorMessage?.let(LocalContext.current::localizedLegacyUiMessage)
     val pendingNewDataForCurrentScope = store.hasPendingNewDataForScope(
         scope = selection.scope,
@@ -156,6 +159,14 @@ internal fun AndroidArticleTimeline(
             AndroidArticleSwipeAction.SaveToService -> {
                 store.requestSaveToService(article.id)
             }
+            AndroidArticleSwipeAction.PlayAudio -> {
+                val mediaState = state.mediaActionStates[article.id] ?: return
+                when (mediaState.audioEnclosures.size) {
+                    0 -> Unit
+                    1 -> store.requestPlayAudio(article.id, mediaState.audioEnclosures.single().id, sessionGeneration)
+                    else -> pendingPlaybackChoice = mediaState
+                }
+            }
             AndroidArticleSwipeAction.ListeningList -> {
                 val current = state.mediaActionStates[article.id]?.isInListeningList ?: false
                 store.requestSetListeningList(article.id, !current)
@@ -208,6 +219,8 @@ internal fun AndroidArticleTimeline(
                 performSwipeAction(article, AndroidArticleSwipeAction.SaveToService)
             AndroidArticleContextAction.ListeningList ->
                 performSwipeAction(article, AndroidArticleSwipeAction.ListeningList)
+            AndroidArticleContextAction.PlayAudio ->
+                performSwipeAction(article, AndroidArticleSwipeAction.PlayAudio)
             AndroidArticleContextAction.DownloadAudio ->
                 performSwipeAction(article, AndroidArticleSwipeAction.DownloadAudio)
         }
@@ -453,17 +466,30 @@ internal fun AndroidArticleTimeline(
     )
 
     pendingDownloadChoice?.let { mediaState ->
-        AndroidArticleDownloadChooserDialog(
+        AndroidArticleAudioChooserDialog(
             state = mediaState,
             onSelect = { enclosureId ->
                 val articleId = mediaState.audioEnclosures
                     .firstOrNull { it.id == enclosureId }
                     ?.articleId
-                    ?: return@AndroidArticleDownloadChooserDialog
+                    ?: return@AndroidArticleAudioChooserDialog
                 store.requestToggleDownload(articleId, enclosureId)
                 pendingDownloadChoice = null
             },
             onDismiss = { pendingDownloadChoice = null },
+        )
+    }
+    pendingPlaybackChoice?.let { mediaState ->
+        AndroidArticleAudioChooserDialog(
+            state = mediaState,
+            forPlayback = true,
+            onSelect = { enclosureId ->
+                mediaState.audioEnclosures.firstOrNull { it.id == enclosureId }?.let {
+                    store.requestPlayAudio(it.articleId, enclosureId, sessionGeneration)
+                }
+                pendingPlaybackChoice = null
+            },
+            onDismiss = { pendingPlaybackChoice = null },
         )
     }
 

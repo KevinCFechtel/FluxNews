@@ -121,6 +121,7 @@ internal class AndroidSearchStore private constructor(
     private val minifluxEntryUrlLoader: suspend (Long, Long) -> String,
     private val saveToServiceWriter: suspend (Long, Long) -> AndroidSaveToServiceOutcome,
     private val listeningListWriter: suspend (Long, Long, Boolean) -> Unit,
+    private val playbackStarter: suspend (Long, Long) -> Unit,
     private val mediaDownloadWriter: suspend (Long, Long, DownloadState?) -> Unit,
     private val transferReconciler: suspend (Long) -> Unit,
     private val transferRevision: kotlinx.coroutines.flow.StateFlow<Long>?,
@@ -129,6 +130,7 @@ internal class AndroidSearchStore private constructor(
     internal constructor(
         coreRuntime: AndroidCoreRuntime,
         transferCoordinator: AndroidMediaTransferCoordinator? = null,
+        playbackCoordinator: AndroidMediaPlaybackCoordinator,
     ) : this(
         searchLoader = { generation, request ->
             coreRuntime.remoteForGeneration(generation) { core -> core.searchArticles(request = request) }
@@ -186,6 +188,9 @@ internal class AndroidSearchStore private constructor(
             }
             Unit
         },
+        playbackStarter = { generation, enclosureId ->
+            playbackCoordinator.play(enclosureId, expectedSessionGeneration = generation)
+        },
         mediaDownloadWriter = { generation, enclosureId, state ->
             coreRuntime.localForGeneration(generation) { core ->
                 when (state) {
@@ -223,6 +228,7 @@ internal class AndroidSearchStore private constructor(
         minifluxEntryUrlLoader: suspend (Long, Long) -> String = { _, id -> "https://example.test/entry/$id" },
         saveToServiceWriter: suspend (Long, Long) -> AndroidSaveToServiceOutcome = { _, _ -> AndroidSaveToServiceOutcome.Saved },
         listeningListWriter: suspend (Long, Long, Boolean) -> Unit = { _, _, _ -> },
+        playbackStarter: suspend (Long, Long) -> Unit = { _, _ -> },
         mediaDownloadWriter: suspend (Long, Long, DownloadState?) -> Unit = { _, _, _ -> },
         transferReconciler: suspend (Long) -> Unit = { _ -> },
         transferRevision: kotlinx.coroutines.flow.StateFlow<Long>? = null,
@@ -237,6 +243,7 @@ internal class AndroidSearchStore private constructor(
         minifluxEntryUrlLoader,
         saveToServiceWriter,
         listeningListWriter,
+        playbackStarter,
         mediaDownloadWriter,
         transferReconciler,
         transferRevision,
@@ -481,15 +488,37 @@ internal class AndroidSearchStore private constructor(
     }
 
     fun requestSetListeningList(articleId: Long, enabled: Boolean) {
-        val generation = activeSessionGeneration() ?: return
-        scope.launch {
+        requestListeningListMembership(articleId, enabled)
+    }
+
+    fun requestPlayAudio(
+        articleId: Long,
+        enclosureId: Long,
+        expectedSessionGeneration: Long? = mutableState.value.sessionGeneration,
+    ): Job? {
+        val state = mutableState.value
+        val generation = expectedSessionGeneration ?: return null
+        if (state.sessionGeneration != generation || activeSessionGeneration() != generation) return null
+        if (state.mediaActionStates[articleId]?.audioEnclosures?.none { it.id == enclosureId } != false) return null
+        return requestListeningListMembership(articleId, enabled = true, enclosureId = enclosureId, sessionGeneration = generation)
+    }
+
+    private fun requestListeningListMembership(
+        articleId: Long,
+        enabled: Boolean,
+        enclosureId: Long? = null,
+        sessionGeneration: Long? = activeSessionGeneration(),
+    ): Job? {
+        val generation = sessionGeneration ?: return null
+        return scope.launch {
+            if (activeSessionGeneration() != generation) return@launch
             val result = runCatching {
                 listeningListWriter(generation, articleId, enabled)
             }
             if (activeSessionGeneration() != generation) return@launch
             if (result.isSuccess) {
-                runCatching { transferReconciler(generation) }
                 mutableState.update { state ->
+                    if (state.sessionGeneration != generation) return@update state
                     val current = state.mediaActionStates[articleId] ?: return@update state
                     state.copy(
                         mediaActionStates = state.mediaActionStates + (
@@ -497,9 +526,15 @@ internal class AndroidSearchStore private constructor(
                         ),
                     )
                 }
+                val playbackResult = runCatching {
+                    if (enclosureId != null) playbackStarter(generation, enclosureId)
+                }
+                runCatching { transferReconciler(generation) }
+                if (activeSessionGeneration() != generation) return@launch
                 mutableFeedback.tryEmit(AndroidTimelineHaptic.Confirmation)
                 mutableActionMessages.emit(
-                    if (enabled) "Added to Listening List." else "Removed from Listening List.",
+                    if (playbackResult.isFailure) "Media playback failed."
+                    else if (enabled) "Added to Listening List." else "Removed from Listening List.",
                 )
             } else {
                 mutableActionMessages.emit("Listening List could not be updated.")
@@ -623,6 +658,9 @@ internal fun AndroidSearchDestination(
     var pendingDownloadChoice by remember {
         androidx.compose.runtime.mutableStateOf<AndroidArticleMediaActionState?>(null)
     }
+    var pendingPlaybackChoice by remember(sessionGeneration) {
+        androidx.compose.runtime.mutableStateOf<AndroidArticleMediaActionState?>(null)
+    }
 
     LaunchedEffect(sessionGeneration) { store.activateSession(sessionGeneration) }
     LaunchedEffect(Unit) { searchFocusRequester.requestFocus() }
@@ -686,6 +724,14 @@ internal fun AndroidSearchDestination(
             AndroidArticleSwipeAction.Comments -> if (!AndroidArticlePlatformActions.openUrl(context, article.commentsUrl)) showMessage(badCommentsUrlMessage)
             AndroidArticleSwipeAction.Share -> if (!AndroidArticlePlatformActions.share(context, article)) showMessage(shareFailedMessage)
             AndroidArticleSwipeAction.SaveToService -> store.requestSaveToService(article.id)
+            AndroidArticleSwipeAction.PlayAudio -> {
+                val mediaState = state.mediaActionStates[article.id] ?: return
+                when (mediaState.audioEnclosures.size) {
+                    0 -> Unit
+                    1 -> store.requestPlayAudio(article.id, mediaState.audioEnclosures.single().id, sessionGeneration)
+                    else -> pendingPlaybackChoice = mediaState
+                }
+            }
             AndroidArticleSwipeAction.ListeningList -> {
                 val current = state.mediaActionStates[article.id]?.isInListeningList ?: false
                 store.requestSetListeningList(article.id, !current)
@@ -715,6 +761,7 @@ internal fun AndroidSearchDestination(
             AndroidArticleContextAction.Share -> performSwipe(article, AndroidArticleSwipeAction.Share)
             AndroidArticleContextAction.SaveToService -> performSwipe(article, AndroidArticleSwipeAction.SaveToService)
             AndroidArticleContextAction.ListeningList -> performSwipe(article, AndroidArticleSwipeAction.ListeningList)
+            AndroidArticleContextAction.PlayAudio -> performSwipe(article, AndroidArticleSwipeAction.PlayAudio)
             AndroidArticleContextAction.DownloadAudio -> performSwipe(article, AndroidArticleSwipeAction.DownloadAudio)
         }
     }
@@ -865,7 +912,7 @@ internal fun AndroidSearchDestination(
             }
         }
         pendingDownloadChoice?.let { mediaState ->
-            AndroidArticleDownloadChooserDialog(
+            AndroidArticleAudioChooserDialog(
                 state = mediaState,
                 onSelect = { enclosureId ->
                     val articleId = mediaState.audioEnclosures
@@ -877,6 +924,19 @@ internal fun AndroidSearchDestination(
                     pendingDownloadChoice = null
                 },
                 onDismiss = { pendingDownloadChoice = null },
+            )
+        }
+        pendingPlaybackChoice?.let { mediaState ->
+            AndroidArticleAudioChooserDialog(
+                state = mediaState,
+                forPlayback = true,
+                onSelect = { enclosureId ->
+                    mediaState.audioEnclosures.firstOrNull { it.id == enclosureId }?.let {
+                        store.requestPlayAudio(it.articleId, enclosureId, sessionGeneration)
+                    }
+                    pendingPlaybackChoice = null
+                },
+                onDismiss = { pendingPlaybackChoice = null },
             )
         }
         AndroidArticleReaderOverlay(

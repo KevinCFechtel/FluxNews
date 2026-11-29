@@ -15,6 +15,7 @@ import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,11 @@ internal enum class AndroidMediaPlaybackPresentationStatus {
     Playing,
     Stopped,
     Completed,
+}
+
+internal object AndroidMediaPlaybackRatePolicy {
+    fun normalized(rate: Float): Float? =
+        if (rate.isFinite()) (rate.coerceIn(0.5f, 3.0f) * 100f).roundToInt() / 100f else null
 }
 
 internal object AndroidMediaPlaybackSyncPolicy {
@@ -306,11 +312,16 @@ internal class AndroidMediaPlaybackCoordinator(
         }
     }
 
-    suspend fun prepare(enclosureId: Long): PlaybackPreparation = commandMutex.withLock {
+    suspend fun prepare(
+        enclosureId: Long,
+        expectedSessionGeneration: Long? = null,
+    ): PlaybackPreparation = commandMutex.withLock {
+        checkExpectedSession(expectedSessionGeneration)
         val resolved = resolvePlaybackPreparationLocked(enclosureId)
         val mediaController = controller()
 
         withContext(Dispatchers.Main.immediate) {
+            checkExpectedSession(expectedSessionGeneration)
             mediaController.pause()
             mediaController.setMediaItem(resolved.mediaItem, resolved.startPositionMs)
             mediaController.setPlaybackSpeed(mutableState.value.playbackRate)
@@ -448,17 +459,26 @@ internal class AndroidMediaPlaybackCoordinator(
         )
     }
 
-    suspend fun play(enclosureId: Long) {
+    suspend fun play(enclosureId: Long, expectedSessionGeneration: Long? = null) {
+        checkExpectedSession(expectedSessionGeneration)
         val current = mutableState.value
         if (current.enclosureId != enclosureId) {
-            prepare(enclosureId)
+            prepare(enclosureId, expectedSessionGeneration)
         }
         commandMutex.withLock {
+            checkExpectedSession(expectedSessionGeneration)
             if (preparedStatus == PlaybackStatus.COMPLETED) return@withLock
             val mediaController = controller()
             withContext(Dispatchers.Main.immediate) {
+                checkExpectedSession(expectedSessionGeneration)
                 mediaController.play()
             }
+        }
+    }
+
+    private fun checkExpectedSession(expected: Long?) {
+        check(expected == null || coreRuntime.activeSessionGeneration() == expected) {
+            "Core session changed before playback."
         }
     }
 
@@ -527,8 +547,7 @@ internal class AndroidMediaPlaybackCoordinator(
     suspend fun skipForward30Seconds() = skipBy(30)
 
     suspend fun setPlaybackRate(rate: Float) {
-        if (!rate.isFinite()) return
-        val rounded = ((rate.coerceIn(0.5f, 3.0f) * 10f).toInt() / 10f)
+        val rounded = AndroidMediaPlaybackRatePolicy.normalized(rate) ?: return
         commandMutex.withLock {
             mutableState.value = mutableState.value.copy(playbackRate = rounded)
             controller?.let { mediaController ->

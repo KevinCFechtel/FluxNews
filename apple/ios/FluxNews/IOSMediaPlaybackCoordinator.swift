@@ -405,6 +405,7 @@ final class IOSMediaPlaybackCoordinator {
     private var lastObservedDurationMs: UInt64?
     private var preparedStatus: PlaybackStatus = .notStarted
     private var shouldResumeAfterInterruption = false
+    private var coreAccessGeneration: UInt64 = 0
     var onPlaybackUseChanged: (() -> Void)?
 
     init(coreAccess: IOSMediaPlaybackCoreAccessing, presentationState: IOSMediaPlaybackPresentationState, engine: IOSNativePlaybackEngine? = nil, audioSession: IOSMediaAudioSessionManaging? = nil, checkpointInterval: TimeInterval = 20, sleepTimer: IOSMediaSleepTimer? = nil) {
@@ -422,21 +423,30 @@ final class IOSMediaPlaybackCoordinator {
         self.sleepTimer.onFire = { [weak self] in self?.pause() }
     }
 
-    func attach(to core: Flux) { coreAccess.attach(to: core) }
-    func replaceCore(with core: Flux) { stopCheckpointTimer(); engine.pause(); engine.unload(); activeEnclosureID = nil; completionSent = false; preparedDurationMs = nil; lastObservedDurationMs = nil; preparedStatus = .notStarted; shouldResumeAfterInterruption = false; coreAccess.detach(); coreAccess.attach(to: core); presentationState.reset(); audioSession.deactivateIfIdle(); onPlaybackUseChanged?() }
-    func detach() { stopCheckpointTimer(); engine.pause(); engine.unload(); activeEnclosureID = nil; completionSent = false; preparedDurationMs = nil; lastObservedDurationMs = nil; preparedStatus = .notStarted; shouldResumeAfterInterruption = false; coreAccess.detach(); presentationState.reset(); onPlaybackUseChanged?(); audioSession.deactivateIfIdle() }
-    func suspendForCoreLifecycle() async { await checkpoint(); stopCheckpointTimer(); coreAccess.detach() }
-    func resumeCoreAccess(_ core: Flux) { coreAccess.attach(to: core); if engine.isPlaying { startCheckpointTimer() } }
+    func attach(to core: Flux) { coreAccessGeneration &+= 1; coreAccess.attach(to: core) }
+    func replaceCore(with core: Flux) { coreAccessGeneration &+= 1; stopCheckpointTimer(); engine.pause(); engine.unload(); activeEnclosureID = nil; completionSent = false; preparedDurationMs = nil; lastObservedDurationMs = nil; preparedStatus = .notStarted; shouldResumeAfterInterruption = false; coreAccess.detach(); coreAccess.attach(to: core); presentationState.reset(); audioSession.deactivateIfIdle(); onPlaybackUseChanged?() }
+    func detach() { coreAccessGeneration &+= 1; stopCheckpointTimer(); engine.pause(); engine.unload(); activeEnclosureID = nil; completionSent = false; preparedDurationMs = nil; lastObservedDurationMs = nil; preparedStatus = .notStarted; shouldResumeAfterInterruption = false; coreAccess.detach(); presentationState.reset(); onPlaybackUseChanged?(); audioSession.deactivateIfIdle() }
+    func suspendForCoreLifecycle() async { coreAccessGeneration &+= 1; await checkpoint(); stopCheckpointTimer(); coreAccess.detach() }
+    func resumeCoreAccess(_ core: Flux) { coreAccessGeneration &+= 1; coreAccess.attach(to: core); if engine.isPlaying { startCheckpointTimer() } }
 
     @discardableResult
     func prepare(enclosureID: Int64) async throws -> PlaybackPreparation {
+        let generation = coreAccessGeneration
         lastStartFailureDescription = nil; logger.info("prepare requested enclosure=\(enclosureID)")
-        if activeEnclosureID != enclosureID { await checkpoint(); engine.pause(); stopCheckpointTimer() }
+        if activeEnclosureID != enclosureID {
+            await checkpoint()
+            guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
+            engine.pause()
+            stopCheckpointTimer()
+        }
+        guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
         let preparation: PlaybackPreparation
         do { preparation = try await coreAccess.preparePlayback(enclosureID: enclosureID) }
         catch { lastStartFailureDescription = startFailureDescription(stage: "core-prepare", error: error); logger.error("prepare Core failed enclosure=\(enclosureID): \(String(reflecting: error))"); throw error }
+        guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
         logger.info("prepare Core ok enclosure=\(enclosureID) status=\(String(describing: preparation.playbackState.status)) localFile=\(preparation.localFile != nil) durationMs=\(preparation.durationMs ?? preparation.playbackState.durationMs ?? 0)")
         let chapters = (try? await coreAccess.chapters(enclosureID: enclosureID)) ?? []
+        guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
         activeEnclosureID = enclosureID; completionSent = false; preparedDurationMs = preparation.durationMs ?? preparation.playbackState.durationMs; lastObservedDurationMs = preparedDurationMs; preparedStatus = preparation.playbackState.status
         presentationState.setLoadedMedia(enclosure: preparation.enclosure, feedTitle: preparation.feedTitle, mediaTitle: preparation.articleTitle, artworkSource: preparation.artworkSource ?? .localReference(reference: Self.fallbackArtworkReference), chapters: chapters, positionMs: preparation.playbackState.positionMs, durationMs: preparedDurationMs)
         let source: URL
@@ -461,12 +471,15 @@ final class IOSMediaPlaybackCoordinator {
     }
 
     func play(enclosureID: Int64) async throws {
+        let generation = coreAccessGeneration
         lastStartFailureDescription = nil; logger.info("play requested enclosure=\(enclosureID) active=\(self.activeEnclosureID ?? -1)")
         if activeEnclosureID != enclosureID { _ = try await prepare(enclosureID: enclosureID) }
+        guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
         guard activeEnclosureID == enclosureID else { logger.error("play aborted because active enclosure mismatch requested=\(enclosureID) active=\(self.activeEnclosureID ?? -1)"); return }
         guard preparedStatus != .completed else { logger.notice("play ignored because enclosure is already completed enclosure=\(enclosureID)"); return }
         do { try await audioSession.activate(); logger.info("audio session activated enclosure=\(enclosureID)") }
         catch { lastStartFailureDescription = startFailureDescription(stage: "audio-session", error: error); logger.error("audio session activation failed enclosure=\(enclosureID): \(String(reflecting: error))"); throw error }
+        guard generation == coreAccessGeneration else { throw IOSMediaPlaybackError.sessionUnavailable }
         engine.play(); if engine.isPlaying { presentationState.setStatus(.playing); startCheckpointTimer() }
     }
 
@@ -478,7 +491,13 @@ final class IOSMediaPlaybackCoordinator {
     func seek(toMs: UInt64) { engine.seek(toMs: toMs); presentationState.setPosition(toMs); Task { @MainActor [weak self] in await self?.checkpoint() } }
     func skip(bySeconds seconds: Double) { guard seconds.isFinite else { return }; let current = Double(engine.currentPositionMs) / 1_000; let target = max(0, current + seconds); let bounded = presentationState.durationMs.map { min(target, Double($0) / 1_000) } ?? target; seek(toMs: UInt64(max(0, bounded * 1_000).rounded())) }
     func restart(enclosureID: Int64) async throws { let wasPlaying = engine.isPlaying; let wasStopped = presentationState.status == .stopped; let wasCompleted = preparedStatus == .completed; try await coreAccess.restart(enclosureID: enclosureID); _ = try await prepare(enclosureID: enclosureID); if wasPlaying || wasCompleted { try await play(enclosureID: enclosureID) } else if wasStopped { presentationState.setStatus(.stopped) } }
-    func setPlaybackRate(_ rate: Double) { guard rate.isFinite else { return }; let clamped = min(3.0, max(0.5, rate)); let rounded = (clamped * 10).rounded() / 10; presentationState.setPlaybackRate(rounded); engine.rate = rounded }
+    func setPlaybackRate(_ rate: Double) {
+        guard rate.isFinite else { return }
+        let clamped = min(3.0, max(0.5, rate))
+        let rounded = (clamped * 100).rounded() / 100
+        presentationState.setPlaybackRate(rounded)
+        engine.rate = rounded
+    }
     func isUsing(enclosureID: Int64) -> Bool { activeEnclosureID == enclosureID }
     func blocksMediaDeletion(enclosureID: Int64) -> Bool { activeEnclosureID == enclosureID && engine.isPlaying }
 

@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Play Audio": {
+      "comment": "Article swipe/context action: add to Listening List using the regular auto-download policy, then play the selected audio.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play Audio"
+          }
+        }
+      }
+    },
     "+%@": {
       "comment": "Additional article topics; the argument is a locale-formatted count.",
       "extractionState": "manual",

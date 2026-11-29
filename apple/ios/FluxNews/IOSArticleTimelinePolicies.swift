@@ -116,6 +116,24 @@ enum IOSArticleMediaAction: Equatable {
     case retryDownload(enclosureID: Int64)
     case deleteDownload(enclosureID: Int64)
     case configuredDownloadAudio
+    case configuredPlayAudio
+}
+
+@MainActor
+enum IOSArticleAudioPlayback {
+    /// Keep the durable add (and Core download policy) ahead of native playback.
+    /// A playback error must not undo membership or its scheduled transfers.
+    static func start(
+        isCurrent: () -> Bool,
+        addToListeningList: () async throws -> Void,
+        play: () async throws -> Void
+    ) async throws {
+        guard isCurrent() else { throw IOSMediaPlaybackError.sessionUnavailable }
+        try await addToListeningList()
+        guard isCurrent() else { throw IOSMediaPlaybackError.sessionUnavailable }
+        try await play()
+        guard isCurrent() else { throw IOSMediaPlaybackError.sessionUnavailable }
+    }
 }
 
 enum IOSArticleAudioPresentation {
@@ -185,6 +203,7 @@ enum IOSArticleSwipeAction: String, CaseIterable, Hashable {
     case share
     case saveToService
     case listeningList
+    case playAudio
     case downloadAudio
 
     var title: String {
@@ -197,6 +216,7 @@ enum IOSArticleSwipeAction: String, CaseIterable, Hashable {
         case .share: String(localized: "Share")
         case .saveToService: String(localized: "Save to Third-Party Service")
         case .listeningList: String(localized: "Listening List")
+        case .playAudio: String(localized: "Play Audio")
         case .downloadAudio: String(localized: "Download Audio")
         }
     }
@@ -215,7 +235,7 @@ enum IOSArticleSwipeAction: String, CaseIterable, Hashable {
             .share
         case .saveToService:
             .saveToService
-        case .listeningList, .downloadAudio:
+        case .listeningList, .playAudio, .downloadAudio:
             nil
         }
     }

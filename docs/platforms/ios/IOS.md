@@ -514,6 +514,15 @@ credential access into the WidgetKit extension.
 
 ## 9. D6 native media status
 
+Timeline and Search expose **Play Audio** as a configurable UIKit swipe action
+and in the audio context menu, following the shared mobile direct-play contract.
+The existing context-menu Play path now also performs the regular Listening List
+add before playback. A single enclosure starts directly; multiple enclosures
+use native selection. Both entry points reuse the existing store membership
+mutation (including auto-download, artwork and transfer reconciliation) and the
+app-scoped playback coordinator, not a second player or native download policy.
+Pending selection/start work is fenced against Core lifecycle replacement.
+
 D6 is implementation-stable and testvalidated. Its remaining observation window
 is UX/presentation-focused and does not block D7. Playback/runtime ownership is
 stable enough to be consumed by D7.

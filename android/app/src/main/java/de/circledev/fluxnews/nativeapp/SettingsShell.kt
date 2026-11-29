@@ -539,6 +539,7 @@ private fun prefLabel(value: AndroidArticleSwipeAction): String = when (value) {
     AndroidArticleSwipeAction.Share -> stringResource(R.string.audit_share)
     AndroidArticleSwipeAction.SaveToService -> stringResource(R.string.pref_save_external)
     AndroidArticleSwipeAction.ListeningList -> stringResource(R.string.audit_action_listening)
+    AndroidArticleSwipeAction.PlayAudio -> stringResource(R.string.article_play_audio)
     AndroidArticleSwipeAction.DownloadAudio -> stringResource(R.string.pref_download_audio)
 }
 

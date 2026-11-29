@@ -13,6 +13,7 @@ GRADLE_WRAPPER = (ROOT / "android/gradle/wrapper/gradle-wrapper.properties").rea
 SECURITY = (ROOT / ".github/workflows/dependency-security.yml").read_text()
 CI = (ROOT / ".github/workflows/ci.yml").read_text()
 DEPENDABOT = (ROOT / ".github/dependabot.yml").read_text()
+DIAGNOSTIC = (ROOT / ".github/workflows/android-signing-diagnostic.yml").read_text()
 
 def fail(message: str) -> None:
     print(f"release workflow contract: FAIL: {message}", file=sys.stderr)
@@ -52,6 +53,52 @@ def job_blocks(source: str) -> dict[str, str]:
         end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
         blocks[match.group(1)] = body[match.start():end]
     return blocks
+
+def step_blocks(job: str) -> list[str]:
+    require("    steps:\n" in job, "job must have explicit steps")
+    return [
+        block for block in re.split(r"(?m)(?=^      - )", job.split("    steps:\n", 1)[1])
+        if block.strip()
+    ]
+
+def require_isolated_signer(job: str, label: str, expected_ref: str) -> None:
+    require("environment: release-testing" in job, f"{label} must use the protected environment")
+    require("    env:\n" not in job.split("    steps:\n", 1)[0],
+            f"{label} must not expose secrets at job scope")
+    steps = step_blocks(job)
+    signing_steps = [step for step in steps if "bash Build/sign-release-apk.sh" in step]
+    require(len(signing_steps) == 1, f"{label} must call the canonical signer exactly once")
+    signing = signing_steps[0]
+    require("        env:\n" in signing, f"{label} secrets must be scoped to the signing step")
+    for secret in ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIAS"):
+        require(signing.count(f"secrets.{secret}") == 1, f"{label} is missing step secret {secret}")
+    require(job.count("secrets.") == signing.count("secrets."),
+            f"{label} must not expose secrets to any other step")
+    require('"$VERSION_NAME" "$VERSION_CODE"' in signing,
+            f"{label} must pass metadata as quoted environment variables")
+    require("${{" not in signing.split("        run:", 1)[1],
+            f"{label} must not interpolate metadata into shell source")
+    require("sparse-checkout: Build/sign-release-apk.sh" in job and
+            "sparse-checkout-cone-mode: false" in job,
+            f"{label} must check out only the canonical signer")
+    require(f"ref: {expected_ref}" in job, f"{label} must use the exact checked source SHA")
+    for forbidden in ("cache:", "gradle", "rust-toolchain", "submodules:", "build-app.sh",
+                      "run-id:", "github-token:", "secrets: inherit"):
+        require(forbidden not in job, f"{label} must not use {forbidden}")
+
+for label, source in (("release", RELEASE), ("diagnostic", DIAGNOSTIC)):
+    for action in re.findall(r"(?m)^ +(?:- )?uses:\s+([^\s#]+)", source):
+        if not action.startswith("./"):
+            require(re.fullmatch(r"[^@]+@[0-9a-f]{40}", action) is not None,
+                    f"{label} action must use a full SHA: {action}")
+    require("secrets: inherit" not in source, f"{label} must not inherit secrets")
+    for block in job_blocks(source).values():
+        if "    steps:\n" not in block:
+            continue
+        for step in step_blocks(block):
+            if "uses: actions/checkout@" in step:
+                require("persist-credentials: false" in step,
+                        f"{label} checkout must not persist credentials")
 
 jobs = job_blocks(RELEASE)
 required_jobs = {
@@ -110,8 +157,44 @@ for secret in ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIA
     require(f"secrets.{secret}" in sign, f"signer is missing secret {secret}")
 require("Build/sign-release-apk.sh" in sign, "signer must call the canonical signing script")
 require("needs: [preflight, security," in sign, "Signer must depend on strict security result")
+require_isolated_signer(sign, "release signer", "${{ needs.preflight.outputs.sha }}")
+require(RELEASE.count("secrets.") == sign.count("secrets."),
+        "release signing secrets must not be referenced by build or publishing jobs")
+
+diagnostic_jobs = job_blocks(DIAGNOSTIC)
+require(set(diagnostic_jobs) == {"build", "sign"},
+        "diagnostic workflow must have separate build and signing jobs")
+diagnostic_build = diagnostic_jobs["build"]
+diagnostic_sign = diagnostic_jobs["sign"]
+require("github.repository == 'KevinCFechtel/FluxNews'" in diagnostic_build and
+        "github.ref == 'refs/heads/main'" in diagnostic_build,
+        "diagnostic build must be restricted to this repository's main branch")
+require("secrets." not in diagnostic_build and "environment:" not in diagnostic_build,
+        "diagnostic build must not access signing secrets or the protected environment")
+require("ref: ${{ github.sha }}" in diagnostic_build,
+        "diagnostic build must use the immutable dispatch SHA")
+require("needs: build" in diagnostic_sign, "diagnostic signer must depend on the unsigned build")
+require_isolated_signer(diagnostic_sign, "diagnostic signer", "${{ github.sha }}")
+require(DIAGNOSTIC.count("secrets.") == diagnostic_sign.count("secrets."),
+        "diagnostic signing secrets must only occur in the isolated signer")
+require("actions/upload-artifact@" in diagnostic_build and
+        "actions/download-artifact@" in diagnostic_sign and
+        "name: android-signing-diagnostic-unsigned" in diagnostic_build and
+        "name: android-signing-diagnostic-unsigned" in diagnostic_sign,
+        "diagnostic jobs must hand off only the unsigned APK from this run")
+require("path: android/app/build/outputs/apk/production/release/app-production-release-unsigned.apk" in diagnostic_build,
+        "diagnostic build artifact must contain only the APK, not executable signing scripts")
 
 publish = jobs["publish"]
+require("environment: release-testing" in publish,
+        "publication must require protected environment approval")
+require("    env:\n" not in publish.split("    steps:\n", 1)[0],
+        "publisher must not set GH_TOKEN as a job-scoped environment variable")
+publish_steps = step_blocks(publish)
+promotion_steps = [step for step in publish_steps if "gh release create" in step]
+require(len(promotion_steps) == 1 and "GH_TOKEN: ${{ github.token }}" in promotion_steps[0],
+        "publisher must explicitly inject GH_TOKEN only into the promotion step")
+require(publish.count("GH_TOKEN:") == 1, "publisher must inject its token exactly once")
 require("always() && !cancelled()" in publish,
         "publisher must evaluate explicit results even when unselected jobs are skipped")
 require("permissions: {contents: write}" in publish,
@@ -192,6 +275,13 @@ expected_fingerprint = "fee5401bc9d59cf5a8a461ba9698c482e87ed8ffb9258786a3d01d03
 require(expected_fingerprint in SIGN, "developer signing fingerprint changed or is missing")
 require("apksigner" in SIGN and "aapt" in SIGN,
         "signing script must verify certificate and APK identity")
+require('[0-9]+\\.[0-9]+\\.[0-9]+' in SIGN,
+        "signer must validate version names before constructing output paths")
+require(SIGN.index('verify_apk_identity "$src"') < SIGN.index('base64 --decode'),
+        "unsigned APK identity must be verified before materializing the key")
+require('verify_apk_identity "$apk"' in SIGN, "signed APK identity must also be verified")
+require("trap 'rm -f --" in SIGN and 'chmod 600 "$ks"' in SIGN,
+        "temporary keystore must remain private and be cleaned up on exit")
 
 require('".github/workflows/**"' in CONTRACT_CI,
         "all workflow changes must trigger cheap toolchain/release contract CI")
@@ -199,6 +289,8 @@ require("test_rust_toolchain_contract.py" in CONTRACT_CI,
         "cheap CI must verify independent Action and Rust compiler pins")
 require("actionlint" in CONTRACT_CI and "test-release-workflow-contract.py" in CONTRACT_CI,
         "cheap CI must run actionlint and the project release contract")
+require(".github/workflows/android-signing-diagnostic.yml" in CONTRACT_CI,
+        "cheap CI must lint the protected diagnostic workflow")
 for forbidden in ("git push --force", "git tag -f", "update-ref -f"):
     require(forbidden not in RELEASE + CANDIDATE + SIGN,
             f"forbidden tag rewrite primitive present: {forbidden}")
