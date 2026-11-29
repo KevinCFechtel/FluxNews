@@ -63,4 +63,11 @@ daily/main-push/manual scans and full exact-SHA release security checks.
   authoritative development/release repository. The old Flux repository is
   retired and must not be treated as the place to configure current automation.
 
+All active external Action references use full commit SHAs with version comments;
+relative in-repository reusable workflows stay tied to the caller's commit.
+Checkouts do not persist Git credentials. The repository allowlist, all-external
+fork approval policy, Actions-only CodeQL setup and safe post-merge activation of
+repository-wide SHA enforcement are documented in
+[`DEPENDENCY_MAINTENANCE.md`](../docs/operations/DEPENDENCY_MAINTENANCE.md#github-actions-supply-chain-controls).
+
 Policy detail: `docs/operations/DEPENDENCY_MAINTENANCE.md`.

@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
@@ -49,7 +49,7 @@ jobs:
       - name: Verify pinned Rust compiler
         run: rustc --version | grep -F 'rustc 1.99.1 '
       - name: Cache cargo audit binary and registry
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           cache-on-failure: false
           key: cargo-audit-0.23.0
@@ -66,7 +66,7 @@ jobs:
           python3 Build/rustsec_gate.py "${args[@]}"
       - name: Preserve full audit reports and comparison
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rustsec-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/rustsec-report/
