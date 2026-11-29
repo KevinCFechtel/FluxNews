@@ -366,6 +366,41 @@ may be created first and then retroactively "validated".
 The Action must call repository scripts. It must not contain a second independent
 implementation of signing, versioning or packaging logic in YAML.
 
+### F-Droid GitLab token location and protection
+
+`FDROID_GITLAB_TOKEN` is stored **only as an environment secret** in the
+`KevinCFechtel/FluxNews` GitHub repository:
+
+**Settings → Environments → `fdroid-submit` → Environment secrets →
+`FDROID_GITLAB_TOKEN`**
+
+The owner rotated the token and removed its repository-secret copy. Do not
+reintroduce a duplicate repository secret or place this token in
+`release-testing`; Android signing and GitLab submission have separate credential
+boundaries. Future rotations must update the `fdroid-submit` secret, not a
+repository secret. Never put token values in documentation, Git or logs.
+
+The `fdroid-submit` environment is configured to:
+
+- allow deployments only from branch `main`;
+- require approval from `KevinCFechtel`;
+- allow self-review for the solo-owner release process;
+- disallow administrator bypass.
+
+A future native submission job must declare `environment: fdroid-submit` and
+explicitly inject the token only into the GitLab push/Merge Request submission
+step. The F-Droid build/scanner jobs do not need this token; the submission job
+does not need the Android signing secrets.
+
+**Implementation boundary:** the protected environment and secret are configured,
+but the native GitLab submission workflow is not yet implemented. The archived
+Flutter submission workflow is historical evidence, not an active entry point.
+Environment setup does not create a Merge Request or close any remaining
+[F-Droid publication gate](FDROID_OPEN_GATES.md). Submission remains a separate,
+explicitly authorized operation after release acceptance. Secret presence and
+environment protection were checked through GitHub metadata; token validity and
+GitLab permission scope have not been tested.
+
 ## 6. iOS — App Store Connect / Transporter
 
 The primary iOS distribution remains the App Store.
