@@ -133,9 +133,9 @@ existing secret values for recovery.
   explicitly approved deployment for every platform. Depending on which jobs
   are awaiting approval, GitHub may require another approval after Android
   signing. Validation-only dispatches neither sign nor publish.
-- External Actions directly used by the release and diagnostic workflows are
-  pinned to full commit SHAs, with their version tags retained as comments for
-  reviewed Dependabot updates. Their checkouts do not persist Git credentials;
+- External Actions in all active workflows, including reusable release
+  dependencies, are pinned to full commit SHAs, with their version tags retained
+  as comments for reviewed Dependabot updates. Checkouts do not persist Git credentials;
   the publisher explicitly exposes `GH_TOKEN` only to its promotion step.
 
 Before approving a deployment, review the workflow/source changes and the
@@ -150,6 +150,10 @@ as the release workflow: Action pins, non-persisted checkout credentials,
 separate build/sign jobs, step-scoped secrets, environment-gated publication and
 pre-sign APK identity validation. These checks do not themselves perform a
 signing run or authorize publication.
+
+Repository-wide Actions allowlisting, external-contributor approval,
+Actions-only CodeQL scanning and the post-merge SHA-enforcement switch are owned
+by [the dependency/security policy](DEPENDENCY_MAINTENANCE.md#github-actions-supply-chain-controls).
 
 ## Android release promotion policy (decision: 18 October 2026)
 

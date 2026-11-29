@@ -23,9 +23,10 @@ jobs:
       armv7: ${{ steps.select.outputs.armv7 }}
       security: ${{ steps.select.outputs.security }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Test CI selection and required gate contracts
         run: python3 -m unittest discover -s Build -p test_ci_gate.py -v
       - id: select
@@ -83,7 +84,9 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Verify all required checks (fail closed)
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}

@@ -179,6 +179,58 @@ release-blocking kinds above prevent release. No per-PR policy override is neede
    required source revision of external Git submodules. Enforce those
    relationships through project tests and human review.
 
+### GitHub Actions supply-chain controls
+
+All external Actions used by active workflows under `.github/workflows/`,
+including reusable release dependencies, must use full upstream **commit SHAs**.
+When an upstream version ref is an annotated tag, resolve it to its target
+commit rather than pinning the tag-object SHA. Retain a version comment beside
+each pin so Dependabot can propose reviewed updates without changing the update
+cadence. This requirement does not freeze tool versions or justify postponing
+security/current-stable upgrades.
+
+Same-repository reusable workflows remain relative (`./.github/workflows/...`)
+so they come from the same commit as their caller. Archived Flutter workflows
+are historical evidence, not active workflows to reactivate or modernize.
+Every active `actions/checkout` must set `persist-credentials: false`; the
+publisher already supplies its own short-lived `GH_TOKEN` explicitly.
+`Build/test-release-workflow-contract.py` checks pins and checkout credentials
+across all active workflows, not only the two signing/release entry points.
+
+The repository Actions policy allows **GitHub-owned Actions** plus these
+specific third-party action paths:
+
+- `android-actions/setup-android@*`
+- `dtolnay/rust-toolchain@*`
+- `gradle/actions/setup-gradle@*`
+- `Swatinem/rust-cache@*`
+
+The blanket allowance for Marketplace verified creators is disabled. Wildcards
+on these specific action paths permit reviewed Dependabot SHA updates; they are
+not permission to use moving refs in workflow files. Adding another third-party
+Action requires an explicit allowlist and contract-check update.
+
+**SHA-enforcement rollout:** merge the complete workflow-pin changes into `main`
+before enabling **Require actions to be pinned to a full-length commit SHA**
+under Settings → Actions → General. The repository-wide
+`sha_pinning_required` setting is deliberately not enabled during preparation
+while the live default branch still has tag-based references; enabling it then
+would block existing jobs. After merge, verify the live workflows and enable
+that final setting. Do not relax the allowlist to work around a failed update.
+
+Public fork PR workflows require approval for **all external contributors**
+(`all_external_contributors`), not only first-time contributors. Approval to run
+does not grant fork PRs repository secrets, repository write permissions or
+permission to merge. Main-branch review-count/CODEOWNERS policy is unchanged.
+
+CodeQL uses GitHub-managed **default setup with only the `actions` language**,
+the default query suite and standard GitHub-hosted runners. Activation performs
+an initial validation/analysis run; subsequent scans follow GitHub's default
+setup triggers. Do not add a duplicate checked-in CodeQL workflow, an app-language
+matrix or Android/Apple/Rust build steps merely to scan workflow security.
+Analysis results are available in the Security tab; this setup does not add a
+new required merge check or claim that green results prove code is trustworthy.
+
 ## Mandatory dependency review before acceptance
 
 For each dependency version change, verify:

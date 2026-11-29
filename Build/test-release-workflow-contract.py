@@ -86,11 +86,25 @@ def require_isolated_signer(job: str, label: str, expected_ref: str) -> None:
                       "run-id:", "github-token:", "secrets: inherit"):
         require(forbidden not in job, f"{label} must not use {forbidden}")
 
-for label, source in (("release", RELEASE), ("diagnostic", DIAGNOSTIC)):
+# Cover every active workflow, including the reusable jobs invoked by releases.
+# Same-repository reusable workflows intentionally stay relative to the caller's
+# commit; only external Actions/workflows require a full upstream commit SHA.
+allowed_third_party_actions = {
+    "android-actions/setup-android",
+    "dtolnay/rust-toolchain",
+    "gradle/actions/setup-gradle",
+    "Swatinem/rust-cache",
+}
+for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+    label, source = workflow.name, workflow.read_text()
     for action in re.findall(r"(?m)^ +(?:- )?uses:\s+([^\s#]+)", source):
         if not action.startswith("./"):
             require(re.fullmatch(r"[^@]+@[0-9a-f]{40}", action) is not None,
                     f"{label} action must use a full SHA: {action}")
+            action_name = action.split("@", 1)[0]
+            owner = action_name.split("/", 1)[0]
+            require(owner in {"actions", "github"} or action_name in allowed_third_party_actions,
+                    f"{label} action requires an explicit repository allowlist update: {action_name}")
     require("secrets: inherit" not in source, f"{label} must not inherit secrets")
     for block in job_blocks(source).values():
         if "    steps:\n" not in block:
