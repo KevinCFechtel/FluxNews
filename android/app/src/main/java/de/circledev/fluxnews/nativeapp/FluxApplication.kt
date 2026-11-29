@@ -103,10 +103,10 @@ class FluxApplication : Application(), SingletonImageLoader.Factory {
         AndroidSyncCoordinator(coreRuntime, postSyncEffects)
     }
     internal val timelineStore: AndroidArticleTimelineStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AndroidArticleTimelineStore(coreRuntime, mediaTransferCoordinator)
+        AndroidArticleTimelineStore(coreRuntime, mediaTransferCoordinator, mediaPlaybackCoordinator)
     }
     internal val searchStore: AndroidSearchStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        AndroidSearchStore(coreRuntime, mediaTransferCoordinator)
+        AndroidSearchStore(coreRuntime, mediaTransferCoordinator, mediaPlaybackCoordinator)
     }
     internal val listeningListStore: AndroidListeningListStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         AndroidListeningListStore(coreRuntime, mediaTransferCoordinator)

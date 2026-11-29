@@ -10,7 +10,7 @@ final class NewsreaderPresentationTests: XCTestCase {
 
     // Explicit source-only additions awaiting reviewed Weblate translations.
     // Keep the existing locale/German completeness checks for every other key.
-    private static let pendingLocalizationSourceKeys: Set<String> = ["Topics: %@"]
+    private static let pendingLocalizationSourceKeys: Set<String> = ["Topics: %@", "Play Audio"]
 
     private func assertPendingLocalizationSource(_ key: String, entry: [String: Any], file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(entry["extractionState"] as? String, "manual", file: file, line: line)
@@ -5950,6 +5950,84 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertTrue(cell.accessibilityLabel?.contains(String(localized: ", starred")) == true)
     }
 
+    func testPlayAudioSwipeActionIsConfigurableWithoutChangingDefaults() {
+        XCTAssertTrue(IOSArticleSwipeAction.allCases.contains(.playAudio))
+        XCTAssertEqual(IOSArticleSwipeAction(rawValue: "playAudio"), .playAudio)
+        XCTAssertEqual(IOSArticleSwipeAction.playAudio.title, String(localized: "Play Audio"))
+        XCTAssertNil(IOSArticleSwipeAction.playAudio.contextAction)
+        let configured = IOSArticleSwipeConfiguration.defaultConfiguration
+            .setting(.playAudio, side: .trailing, slot: .additional)
+        XCTAssertEqual(configured.additionalAction(for: .trailing), .playAudio)
+        XCTAssertEqual(configured.fullSwipeAction(for: .trailing), .starUnstar)
+        XCTAssertEqual(configured.fullSwipeAction(for: .leading), .readUnread)
+    }
+
+    @MainActor
+    func testArticleAudioPlaybackAddsWithPolicyBeforePlaying() async throws {
+        var calls: [String] = []
+        try await IOSArticleAudioPlayback.start(
+            isCurrent: { true },
+            addToListeningList: { calls += ["add", "schedule-policy-transfers"] },
+            play: { calls.append("play") }
+        )
+        XCTAssertEqual(calls, ["add", "schedule-policy-transfers", "play"])
+    }
+
+    @MainActor
+    func testArticleAudioPlaybackDoesNotPlayAfterFailedAdd() async {
+        var played = false
+        do {
+            try await IOSArticleAudioPlayback.start(
+                isCurrent: { true },
+                addToListeningList: { throw IOSMediaPlaybackError.coreUnavailable },
+                play: { played = true }
+            )
+            XCTFail("The failed add must be reported.")
+        } catch {}
+        XCTAssertFalse(played)
+    }
+
+    @MainActor
+    func testArticleAudioPlaybackFailureKeepsSuccessfulAddAndTransfers() async {
+        var added = false
+        var transfersScheduled = false
+        do {
+            try await IOSArticleAudioPlayback.start(
+                isCurrent: { true },
+                addToListeningList: {
+                    added = true
+                    transfersScheduled = true
+                },
+                play: { throw IOSMediaPlaybackError.invalidMediaURL }
+            )
+            XCTFail("The playback failure must be reported.")
+        } catch {}
+        XCTAssertTrue(added)
+        XCTAssertTrue(transfersScheduled)
+    }
+
+    @MainActor
+    func testArticleAudioPlaybackRejectsRetiredSessionsBeforeAddAndBeforePlay() async {
+        for initiallyCurrent in [false, true] {
+            var current = initiallyCurrent
+            var added = false
+            var played = false
+            do {
+                try await IOSArticleAudioPlayback.start(
+                    isCurrent: { current },
+                    addToListeningList: {
+                        added = true
+                        current = false
+                    },
+                    play: { played = true }
+                )
+                XCTFail("A retired session must not start playback.")
+            } catch {}
+            XCTAssertEqual(added, initiallyCurrent)
+            XCTAssertFalse(played)
+        }
+    }
+
     func testListeningListSwipeActionIsConfigurableSemanticAction() {
         XCTAssertTrue(IOSArticleSwipeAction.allCases.contains(.listeningList))
         XCTAssertEqual(
@@ -5975,7 +6053,7 @@ final class NewsreaderPresentationTests: XCTestCase {
     }
 
     @MainActor
-    func testUIKitTimelineListeningListSwipeUsesBatchedAudioMembership() async throws {
+    func testUIKitTimelineMediaSwipesUseBatchedAudioMembership() async throws {
         let bridge = IOSUIKitArticleTimelinePresentationBridge()
         let controller = IOSUIKitArticleTimelineController()
         controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
@@ -6020,7 +6098,7 @@ final class NewsreaderPresentationTests: XCTestCase {
                 markReadOnScrolloverEnabled: false,
                 swipeConfiguration: .init(
                     leading: [.listeningList],
-                    trailing: []
+                    trailing: [.playAudio]
                 ),
                 audioActionStates: audioState.map { [article.id: $0] } ?? [:],
                 showsRefreshControl: false
@@ -6044,6 +6122,12 @@ final class NewsreaderPresentationTests: XCTestCase {
             String(localized: "Add to Listening List")
         )
         XCTAssertTrue(addConfiguration.performsFirstActionWithFullSwipe)
+        let playConfiguration = try XCTUnwrap(controller.tableView(
+            table,
+            trailingSwipeActionsConfigurationForRowAt: IndexPath(row: 0, section: 0)
+        ))
+        XCTAssertEqual(playConfiguration.actions.first?.title, String(localized: "Play Audio"))
+        XCTAssertTrue(playConfiguration.performsFirstActionWithFullSwipe)
 
         update(state(isInListeningList: true))
         let removeConfiguration = try XCTUnwrap(
@@ -6059,8 +6143,19 @@ final class NewsreaderPresentationTests: XCTestCase {
             removeConfiguration.actions.first?.title,
             String(localized: "Remove from Listening List")
         )
+        XCTAssertEqual(
+            controller.tableView(
+                table,
+                trailingSwipeActionsConfigurationForRowAt: IndexPath(row: 0, section: 0)
+            )?.actions.first?.title,
+            String(localized: "Play Audio")
+        )
 
         update(nil)
+        XCTAssertNil(controller.tableView(
+            table,
+            trailingSwipeActionsConfigurationForRowAt: IndexPath(row: 0, section: 0)
+        ))
         XCTAssertNil(
             controller.tableView(
                 table,

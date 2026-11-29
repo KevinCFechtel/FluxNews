@@ -28,10 +28,12 @@ private enum IOSArticleMediaSource {
     case search
 }
 
-private struct IOSArticleMediaDownloadChoice: Identifiable {
+private struct IOSArticleMediaChoice: Identifiable {
     let article: ArticleSummary
     let enclosures: [Enclosure]
     let source: IOSArticleMediaSource
+    let forPlayback: Bool
+    let lifecycleGeneration: UInt64
     var id: String { "\(source)-\(article.id)" }
 }
 
@@ -79,7 +81,7 @@ struct ContentView: View {
     @State private var pendingWidgetAction: WidgetAction?
     @State private var articleMediaPlayer: IOSArticleMediaPlayerPresentation?
     @State private var listeningListPlayerArticleID: Int64?
-    @State private var articleMediaDownloadChoice: IOSArticleMediaDownloadChoice?
+    @State private var articleMediaChoice: IOSArticleMediaChoice?
     @State private var nowPlayingPresented = false
     @ObservedObject var articleListActionPreferences: IOSArticleListActionPreferences
 
@@ -182,11 +184,11 @@ struct ContentView: View {
                 articleMediaPlayerView(presentation)
             }
             .confirmationDialog(
-                "Download Audio",
-                isPresented: gatedArticleMediaDownloadPresented(active: true),
+                articleMediaChoiceTitle,
+                isPresented: gatedArticleMediaChoicePresented(active: true),
                 titleVisibility: .visible
             ) {
-                articleMediaDownloadButtons
+                articleMediaChoiceButtons
             }
         }
         .sheet(isPresented: $listeningListPresented) {
@@ -234,13 +236,13 @@ struct ContentView: View {
             articleMediaPlayerView(presentation)
         }
         .confirmationDialog(
-            "Download Audio",
-            isPresented: gatedArticleMediaDownloadPresented(
+            articleMediaChoiceTitle,
+            isPresented: gatedArticleMediaChoicePresented(
                 active: !searchPresented && !listeningListPresented
             ),
             titleVisibility: .visible
         ) {
-            articleMediaDownloadButtons
+            articleMediaChoiceButtons
         }
         .alert("Unable to Open Article", isPresented: Binding(get: { articleOpenError != nil }, set: { if !$0 { articleOpenError = nil } })) {
             Button("OK", role: .cancel) { articleOpenError = nil }
@@ -322,14 +324,14 @@ struct ContentView: View {
         )
     }
 
-    private func gatedArticleMediaDownloadPresented(
+    private func gatedArticleMediaChoicePresented(
         active: Bool
     ) -> Binding<Bool> {
         Binding(
-            get: { active && articleMediaDownloadChoice != nil },
+            get: { active && articleMediaChoice != nil },
             set: {
                 if active && !$0 {
-                    articleMediaDownloadChoice = nil
+                    articleMediaChoice = nil
                 }
             }
         )
@@ -594,9 +596,15 @@ struct ContentView: View {
         }
     }
 
+    private var articleMediaChoiceTitle: String {
+        articleMediaChoice?.forPlayback == true
+            ? String(localized: "Play Audio")
+            : String(localized: "Download Audio")
+    }
+
     @ViewBuilder
-    private var articleMediaDownloadButtons: some View {
-        if let choice = articleMediaDownloadChoice {
+    private var articleMediaChoiceButtons: some View {
+        if let choice = articleMediaChoice {
             ForEach(
                 Array(choice.enclosures.enumerated()),
                 id: \.element.id
@@ -607,17 +615,27 @@ struct ContentView: View {
                         index: index
                     )
                 ) {
-                    performArticleDownload(
-                        article: choice.article,
-                        enclosure: enclosure,
-                        source: choice.source
-                    )
-                    articleMediaDownloadChoice = nil
+                    if choice.lifecycleGeneration == IOSAppRuntime.shared.mediaRuntime.lifecycleGeneration {
+                        if choice.forPlayback {
+                            playArticleAudio(
+                                article: choice.article,
+                                enclosureID: enclosure.id,
+                                source: choice.source
+                            )
+                        } else {
+                            performArticleDownload(
+                                article: choice.article,
+                                enclosure: enclosure,
+                                source: choice.source
+                            )
+                        }
+                    }
+                    articleMediaChoice = nil
                 }
             }
         }
         Button("Cancel", role: .cancel) {
-            articleMediaDownloadChoice = nil
+            articleMediaChoice = nil
         }
     }
 
@@ -1549,23 +1567,7 @@ struct ContentView: View {
     ) {
         switch action {
         case let .play(enclosureID):
-            articleMediaPlayer = .init(
-                article: article,
-                enclosureID: enclosureID,
-                source: .news
-            )
-            Task {
-                do {
-                    try await IOSAppRuntime.shared.mediaRuntime
-                        .playbackCoordinator.play(enclosureID: enclosureID)
-                } catch {
-                    let coordinator = IOSAppRuntime.shared.mediaRuntime
-                        .playbackCoordinator
-                    actionError = coordinator.lastStartFailureDescription
-                        ?? error.localizedDescription
-                    articleMediaPlayer = nil
-                }
-            }
+            playArticleAudio(article: article, enclosureID: enclosureID, source: .news)
 
         case let .setListeningList(enabled):
             Task {
@@ -1630,22 +1632,96 @@ struct ContentView: View {
                 )
             }
 
+        case .configuredPlayAudio:
+            chooseArticleAudio(article: article, source: .news, forPlayback: true)
         case .configuredDownloadAudio:
-            let enclosures = IOSArticleAudioPresentation.downloadableEnclosures(
-                newsreaderStore.articleAudioActionStates[article.id]
+            chooseArticleAudio(article: article, source: .news, forPlayback: false)
+        }
+    }
+
+    private func chooseArticleAudio(
+        article: ArticleSummary,
+        source: IOSArticleMediaSource,
+        forPlayback: Bool
+    ) {
+        let state = switch source {
+        case .news: newsreaderStore.articleAudioActionStates[article.id]
+        case .search: searchStore.articleAudioActionStates[article.id]
+        }
+        let enclosures = forPlayback
+            ? state?.audioEnclosures ?? []
+            : IOSArticleAudioPresentation.downloadableEnclosures(state)
+        if enclosures.count == 1, let enclosure = enclosures.first {
+            if forPlayback {
+                playArticleAudio(article: article, enclosureID: enclosure.id, source: source)
+            } else {
+                performArticleDownload(article: article, enclosure: enclosure, source: source)
+            }
+        } else if !enclosures.isEmpty {
+            articleMediaChoice = .init(
+                article: article,
+                enclosures: enclosures,
+                source: source,
+                forPlayback: forPlayback,
+                lifecycleGeneration: IOSAppRuntime.shared.mediaRuntime.lifecycleGeneration
             )
-            if enclosures.count == 1, let enclosure = enclosures.first {
-                performArticleDownload(
-                    article: article,
-                    enclosure: enclosure,
-                    source: .news
+        }
+    }
+
+    private func playArticleAudio(
+        article: ArticleSummary,
+        enclosureID: Int64,
+        source: IOSArticleMediaSource
+    ) {
+        let state = switch source {
+        case .news: newsreaderStore.articleAudioActionStates[article.id]
+        case .search: searchStore.articleAudioActionStates[article.id]
+        }
+        guard state?.audioEnclosures.contains(where: { $0.id == enclosureID }) == true else { return }
+        let runtime = IOSAppRuntime.shared.mediaRuntime
+        let core = switch source {
+        case .news: newsreaderStore.core
+        case .search: searchStore.core
+        }
+        guard let core, runtime.core === core else { return }
+        let generation = runtime.lifecycleGeneration
+        let isCurrent = {
+            runtime.lifecycleGeneration == generation
+                && runtime.coreAccessState == .attached
+                && runtime.core === core
+        }
+        Task {
+            var startingPlayback = false
+            do {
+                try await IOSArticleAudioPlayback.start(
+                    isCurrent: isCurrent,
+                    addToListeningList: {
+                        let result = switch source {
+                        case .news:
+                            await newsreaderStore.setArticleListeningListMembership(
+                                articleID: article.id, isInListeningList: true
+                            )
+                        case .search:
+                            await searchStore.setArticleListeningListMembership(
+                                articleID: article.id, isInListeningList: true
+                            )
+                        }
+                        try result.get()
+                    },
+                    play: {
+                        startingPlayback = true
+                        articleMediaPlayer = .init(
+                            article: article, enclosureID: enclosureID, source: source
+                        )
+                        try await runtime.playbackCoordinator.play(enclosureID: enclosureID)
+                    }
                 )
-            } else if !enclosures.isEmpty {
-                articleMediaDownloadChoice = .init(
-                    article: article,
-                    enclosures: enclosures,
-                    source: .news
-                )
+            } catch {
+                guard isCurrent() else { return }
+                actionError = startingPlayback
+                    ? runtime.playbackCoordinator.lastStartFailureDescription ?? error.localizedDescription
+                    : IOSErrorPresentation.message(for: error, context: .articleAction)
+                articleMediaPlayer = nil
             }
         }
     }
@@ -1719,23 +1795,7 @@ struct ContentView: View {
     ) {
         switch action {
         case let .play(enclosureID):
-            articleMediaPlayer = .init(
-                article: article,
-                enclosureID: enclosureID,
-                source: .search
-            )
-            Task {
-                do {
-                    try await IOSAppRuntime.shared.mediaRuntime
-                        .playbackCoordinator.play(enclosureID: enclosureID)
-                } catch {
-                    let coordinator = IOSAppRuntime.shared.mediaRuntime
-                        .playbackCoordinator
-                    actionError = coordinator.lastStartFailureDescription
-                        ?? error.localizedDescription
-                    articleMediaPlayer = nil
-                }
-            }
+            playArticleAudio(article: article, enclosureID: enclosureID, source: .search)
 
         case let .setListeningList(enabled):
             Task {
@@ -1800,23 +1860,10 @@ struct ContentView: View {
                 )
             }
 
+        case .configuredPlayAudio:
+            chooseArticleAudio(article: article, source: .search, forPlayback: true)
         case .configuredDownloadAudio:
-            let enclosures = IOSArticleAudioPresentation.downloadableEnclosures(
-                searchStore.articleAudioActionStates[article.id]
-            )
-            if enclosures.count == 1, let enclosure = enclosures.first {
-                performArticleDownload(
-                    article: article,
-                    enclosure: enclosure,
-                    source: .search
-                )
-            } else if !enclosures.isEmpty {
-                articleMediaDownloadChoice = .init(
-                    article: article,
-                    enclosures: enclosures,
-                    source: .search
-                )
-            }
+            chooseArticleAudio(article: article, source: .search, forPlayback: false)
         }
     }
 

@@ -1,4 +1,6 @@
 <resources>
+    <!-- Article action: add to Listening List with the usual download policy, then play. -->
+    <string name="article_play_audio">Play Audio</string>
     <!-- Canonical source strings for Weblate. Preserve semantic keys across revisions. -->
     <string name="article_tags_accessibility">Topics: %1$s</string>
     <string name="article_tags_more" translatable="false">+%1$s</string>

@@ -86,6 +86,7 @@ internal enum class AndroidArticleContextAction {
     Share,
     SaveToService,
     ListeningList,
+    PlayAudio,
     DownloadAudio,
 }
 
@@ -123,6 +124,7 @@ internal object AndroidArticleActionPolicy {
         AndroidArticleSwipeAction.Comments -> validWebUrl(article.commentsUrl)
 
         AndroidArticleSwipeAction.ListeningList -> mediaActionsEnabled && hasAudio
+        AndroidArticleSwipeAction.PlayAudio -> mediaActionsEnabled && hasAudio
         AndroidArticleSwipeAction.DownloadAudio -> mediaActionsEnabled && hasAudio
     }
 
@@ -162,6 +164,7 @@ internal object AndroidArticleActionPolicy {
         }
         add(AndroidArticleContextAction.SaveToService)
         if (mediaState?.audioEnclosures?.isNotEmpty() == true) {
+            add(AndroidArticleContextAction.PlayAudio)
             add(AndroidArticleContextAction.ListeningList)
             add(AndroidArticleContextAction.DownloadAudio)
         }
@@ -176,6 +179,7 @@ internal object AndroidArticleActionPolicy {
         AndroidArticleSwipeAction.Share -> "Share"
         AndroidArticleSwipeAction.SaveToService -> "Save"
         AndroidArticleSwipeAction.ListeningList -> "Listening"
+        AndroidArticleSwipeAction.PlayAudio -> "Play"
         AndroidArticleSwipeAction.DownloadAudio -> "Download"
     }
 
@@ -190,6 +194,7 @@ internal object AndroidArticleActionPolicy {
         AndroidArticleContextAction.Share -> "Share"
         AndroidArticleContextAction.SaveToService -> "Save to third-party service"
         AndroidArticleContextAction.ListeningList -> "Listening list"
+        AndroidArticleContextAction.PlayAudio -> "Play audio"
         AndroidArticleContextAction.DownloadAudio -> "Download audio"
     }
 }
@@ -215,6 +220,7 @@ private fun localizedContextActionLabel(action: AndroidArticleContextAction, art
     AndroidArticleContextAction.Share -> stringResource(R.string.audit_share)
     AndroidArticleContextAction.SaveToService -> stringResource(R.string.audit_save_service)
     AndroidArticleContextAction.ListeningList -> stringResource(if (mediaState?.isInListeningList == true) R.string.audit_listening_remove else R.string.audit_listening_add)
+    AndroidArticleContextAction.PlayAudio -> stringResource(R.string.article_play_audio)
     AndroidArticleContextAction.DownloadAudio -> stringResource(R.string.audit_download)
 }
 
@@ -231,6 +237,7 @@ private fun localizedSwipeActionLabel(
     AndroidArticleSwipeAction.Comments -> stringResource(R.string.article_comments)
     AndroidArticleSwipeAction.Share -> stringResource(R.string.audit_share)
     AndroidArticleSwipeAction.SaveToService -> stringResource(R.string.audit_save)
+    AndroidArticleSwipeAction.PlayAudio -> stringResource(R.string.article_play_audio)
     AndroidArticleSwipeAction.ListeningList -> stringResource(
         if (mediaState?.isInListeningList == true) R.string.audit_listening_remove else R.string.audit_listening_add,
     )
@@ -250,10 +257,11 @@ internal fun androidMediaDownloadActionLabel(state: DownloadState?): String = wh
 }
 
 @Composable
-internal fun AndroidArticleDownloadChooserDialog(
+internal fun AndroidArticleAudioChooserDialog(
     state: AndroidArticleMediaActionState,
     onSelect: (Long) -> Unit,
     onDismiss: () -> Unit,
+    forPlayback: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -264,14 +272,17 @@ internal fun AndroidArticleDownloadChooserDialog(
                     val download = state.downloads[enclosure.id]
                     TextButton(
                         onClick = {
-                            if (download?.state != DownloadState.DELETE_REQUESTED) {
+                            if (forPlayback || download?.state != DownloadState.DELETE_REQUESTED) {
                                 onSelect(enclosure.id)
                             }
                         },
-                        enabled = download?.state != DownloadState.DELETE_REQUESTED,
+                        enabled = forPlayback || download?.state != DownloadState.DELETE_REQUESTED,
                     ) {
                         val type = enclosure.mimeType.ifBlank { stringResource(R.string.audit_audio_number, index + 1) }
-                        Text(type + " · " + localizedDownloadActionLabel(download?.state))
+                        Text(
+                            if (forPlayback) stringResource(R.string.audit_audio_number, index + 1) + " · " + type
+                            else type + " · " + localizedDownloadActionLabel(download?.state),
+                        )
                     }
                 }
             }
@@ -659,6 +670,7 @@ private fun contextActionGroup(action: AndroidArticleContextAction): Int = when 
     -> 2
 
     AndroidArticleContextAction.ListeningList,
+    AndroidArticleContextAction.PlayAudio,
     AndroidArticleContextAction.DownloadAudio,
     -> 3
 }
@@ -680,6 +692,7 @@ private fun contextActionIcon(
     AndroidArticleContextAction.Share -> R.drawable.ic_share
     AndroidArticleContextAction.SaveToService -> R.drawable.ic_save
     AndroidArticleContextAction.ListeningList -> R.drawable.ic_headphones
+    AndroidArticleContextAction.PlayAudio -> R.drawable.ic_play
     AndroidArticleContextAction.DownloadAudio -> R.drawable.ic_download
 }
 
@@ -780,6 +793,7 @@ internal fun swipeActionHue(action: AndroidArticleSwipeAction): Float = when (ac
     AndroidArticleSwipeAction.Share -> 333f           // pink
     AndroidArticleSwipeAction.SaveToService -> 20f     // orange
     AndroidArticleSwipeAction.ListeningList -> 240f    // indigo
+    AndroidArticleSwipeAction.PlayAudio -> 95f         // lime
     AndroidArticleSwipeAction.DownloadAudio -> 159f   // sea green
 }
 
@@ -821,6 +835,7 @@ internal fun swipeActionIcon(
     AndroidArticleSwipeAction.Comments -> R.drawable.ic_comment
     AndroidArticleSwipeAction.Share -> R.drawable.ic_share
     AndroidArticleSwipeAction.SaveToService -> R.drawable.ic_save
+    AndroidArticleSwipeAction.PlayAudio -> R.drawable.ic_play
     AndroidArticleSwipeAction.ListeningList ->
         if (mediaState?.isInListeningList == true) R.drawable.ic_headphones_remove else R.drawable.ic_headphones
     AndroidArticleSwipeAction.DownloadAudio -> {

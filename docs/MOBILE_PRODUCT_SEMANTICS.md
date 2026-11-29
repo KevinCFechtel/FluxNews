@@ -175,7 +175,7 @@ Current default actions are Read/Unread and Star/Unstar on their established sid
 
 The retained configurable semantic action set is Read/Unread, Star/Unstar,
 Open Original, Open in Miniflux, Open Comments, Share, Save to Third-Party
-Service, Listening List, and Download Audio. A platform may expose a subset in
+Service, Listening List, Play Audio, and Download Audio. A platform may expose a subset in
 a particular gesture location when the remaining actions stay reachable through
 native menus/overflow.
 
@@ -185,6 +185,23 @@ projection and appears only for articles with audio; Download Audio appears
 only when that same projection exposes at least one downloadable enclosure.
 These media actions preserve the 0-2-per-side swipe contract and must never add
 per-row Core media queries.
+
+**Play Audio** is a configurable swipe action and an audio context-menu action
+in both Timeline and Search. It is separate from the existing Listening List
+Add/Remove action and does not change swipe defaults. With one audio enclosure
+it starts directly; with multiple audio enclosures the user chooses which one
+to play before any mutation.
+
+The action first calls the regular Core article-level Listening List add,
+including its existing auto-download policy, SavedMedia and artwork/transfer
+effects, then starts the selected enclosure through the process-scoped native
+player. Existing membership is never toggled off. Playback uses the normal
+validated local-file/stream fallback and resume/completed/restart rules; it does
+not wait for a download to finish or bypass download network constraints.
+An add failure prevents playback. A playback failure retains the successful
+add and policy-driven transfer work. Session replacement invalidates the pending
+action. The action itself does not mark an article read/starred, change scope,
+or replace the visible article snapshot; normal playback policies still apply.
 
 ## 8. Scope-level Mark as Read
 

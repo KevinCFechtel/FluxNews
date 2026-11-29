@@ -312,11 +312,16 @@ internal class AndroidMediaPlaybackCoordinator(
         }
     }
 
-    suspend fun prepare(enclosureId: Long): PlaybackPreparation = commandMutex.withLock {
+    suspend fun prepare(
+        enclosureId: Long,
+        expectedSessionGeneration: Long? = null,
+    ): PlaybackPreparation = commandMutex.withLock {
+        checkExpectedSession(expectedSessionGeneration)
         val resolved = resolvePlaybackPreparationLocked(enclosureId)
         val mediaController = controller()
 
         withContext(Dispatchers.Main.immediate) {
+            checkExpectedSession(expectedSessionGeneration)
             mediaController.pause()
             mediaController.setMediaItem(resolved.mediaItem, resolved.startPositionMs)
             mediaController.setPlaybackSpeed(mutableState.value.playbackRate)
@@ -454,17 +459,26 @@ internal class AndroidMediaPlaybackCoordinator(
         )
     }
 
-    suspend fun play(enclosureId: Long) {
+    suspend fun play(enclosureId: Long, expectedSessionGeneration: Long? = null) {
+        checkExpectedSession(expectedSessionGeneration)
         val current = mutableState.value
         if (current.enclosureId != enclosureId) {
-            prepare(enclosureId)
+            prepare(enclosureId, expectedSessionGeneration)
         }
         commandMutex.withLock {
+            checkExpectedSession(expectedSessionGeneration)
             if (preparedStatus == PlaybackStatus.COMPLETED) return@withLock
             val mediaController = controller()
             withContext(Dispatchers.Main.immediate) {
+                checkExpectedSession(expectedSessionGeneration)
                 mediaController.play()
             }
+        }
+    }
+
+    private fun checkExpectedSession(expected: Long?) {
+        check(expected == null || coreRuntime.activeSessionGeneration() == expected) {
+            "Core session changed before playback."
         }
     }
 
