@@ -6655,6 +6655,18 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
     }
 
+    func testMediaPlaybackRateLabelsKeepFractionalPresetsAndSpaceBeforeMultiplier() {
+        for (rate, german, english) in [
+            (0.75, "0,75\u{00A0}×", "0.75\u{00A0}×"),
+            (1.25, "1,25\u{00A0}×", "1.25\u{00A0}×"),
+            (1.0, "1\u{00A0}×", "1\u{00A0}×"),
+            (1.5, "1,5\u{00A0}×", "1.5\u{00A0}×"),
+        ] {
+            XCTAssertEqual(IOSMediaPlaybackRatePresentation.label(rate, locale: Locale(identifier: "de_DE")), german)
+            XCTAssertEqual(IOSMediaPlaybackRatePresentation.label(rate, locale: Locale(identifier: "en_US")), english)
+        }
+    }
+
     func testMediaPlayerTransportControlsKeepStopAsFourthPermanentControl() {
         XCTAssertEqual(
             IOSMediaPlayerTransportControl.ordered,

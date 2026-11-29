@@ -15,6 +15,7 @@ import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,11 @@ internal enum class AndroidMediaPlaybackPresentationStatus {
     Playing,
     Stopped,
     Completed,
+}
+
+internal object AndroidMediaPlaybackRatePolicy {
+    fun normalized(rate: Float): Float? =
+        if (rate.isFinite()) (rate.coerceIn(0.5f, 3.0f) * 100f).roundToInt() / 100f else null
 }
 
 internal object AndroidMediaPlaybackSyncPolicy {
@@ -527,8 +533,7 @@ internal class AndroidMediaPlaybackCoordinator(
     suspend fun skipForward30Seconds() = skipBy(30)
 
     suspend fun setPlaybackRate(rate: Float) {
-        if (!rate.isFinite()) return
-        val rounded = ((rate.coerceIn(0.5f, 3.0f) * 10f).toInt() / 10f)
+        val rounded = AndroidMediaPlaybackRatePolicy.normalized(rate) ?: return
         commandMutex.withLock {
             mutableState.value = mutableState.value.copy(playbackRate = rounded)
             controller?.let { mediaController ->

@@ -478,7 +478,13 @@ final class IOSMediaPlaybackCoordinator {
     func seek(toMs: UInt64) { engine.seek(toMs: toMs); presentationState.setPosition(toMs); Task { @MainActor [weak self] in await self?.checkpoint() } }
     func skip(bySeconds seconds: Double) { guard seconds.isFinite else { return }; let current = Double(engine.currentPositionMs) / 1_000; let target = max(0, current + seconds); let bounded = presentationState.durationMs.map { min(target, Double($0) / 1_000) } ?? target; seek(toMs: UInt64(max(0, bounded * 1_000).rounded())) }
     func restart(enclosureID: Int64) async throws { let wasPlaying = engine.isPlaying; let wasStopped = presentationState.status == .stopped; let wasCompleted = preparedStatus == .completed; try await coreAccess.restart(enclosureID: enclosureID); _ = try await prepare(enclosureID: enclosureID); if wasPlaying || wasCompleted { try await play(enclosureID: enclosureID) } else if wasStopped { presentationState.setStatus(.stopped) } }
-    func setPlaybackRate(_ rate: Double) { guard rate.isFinite else { return }; let clamped = min(3.0, max(0.5, rate)); let rounded = (clamped * 10).rounded() / 10; presentationState.setPlaybackRate(rounded); engine.rate = rounded }
+    func setPlaybackRate(_ rate: Double) {
+        guard rate.isFinite else { return }
+        let clamped = min(3.0, max(0.5, rate))
+        let rounded = (clamped * 100).rounded() / 100
+        presentationState.setPlaybackRate(rounded)
+        engine.rate = rounded
+    }
     func isUsing(enclosureID: Int64) -> Bool { activeEnclosureID == enclosureID }
     func blocksMediaDeletion(enclosureID: Int64) -> Bool { activeEnclosureID == enclosureID && engine.isPlaying }
 

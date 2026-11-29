@@ -72,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import coil3.compose.AsyncImage
+import java.text.NumberFormat
+import java.util.Locale
 import kotlinx.coroutines.launch
 import uniffi.flux_uniffi.ListeningListItem
 import uniffi.flux_uniffi.MediaArtworkSource
@@ -581,7 +583,7 @@ private fun AndroidMediaPlayerControls(
                 OutlinedButton(
                     onClick = { onRateMenuChange(true) },
                     enabled = !previewingInactiveItem,
-                    modifier = Modifier.widthIn(min = 48.dp),
+                    modifier = Modifier.widthIn(min = 104.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
                     Icon(
@@ -1020,8 +1022,12 @@ private fun androidActiveChapterIndex(
     }
 }
 
-private fun androidPlaybackRateLabel(rate: Float): String =
-    "%.2f".format(rate).trimEnd('0').trimEnd('.') + "×"
+internal fun androidPlaybackRateLabel(rate: Float, locale: Locale = Locale.getDefault()): String =
+    NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 0
+        maximumFractionDigits = 2
+        isGroupingUsed = false
+    }.format(rate.toDouble()) + "\u00A0×"
 
 private fun androidPlayerTime(milliseconds: Long): String {
     val totalSeconds = milliseconds.coerceAtLeast(0L) / 1_000L

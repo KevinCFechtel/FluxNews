@@ -550,6 +550,14 @@ final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
 
         coordinator.setPlaybackRate(.nan)
         XCTAssertEqual(engine.rate, 0.5)
+
+        // Preserve the actual selectable rates, not just their displayed text.
+        // The 0.1 increment controls must also work from a fractional preset.
+        for rate in [0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 0.85, 1.15] {
+            coordinator.setPlaybackRate(rate)
+            XCTAssertEqual(engine.rate, rate, accuracy: 0.000_001)
+            XCTAssertEqual(state.playbackRate, rate, accuracy: 0.000_001)
+        }
     }
 
     func testPreparePublishesResolvedRemotePlaybackSource() async throws {

@@ -125,6 +125,12 @@ enum IOSMediaPlayerPreviewPresentation {
     }
 }
 
+enum IOSMediaPlaybackRatePresentation {
+    static func label(_ rate: Double, locale: Locale = .current) -> String {
+        rate.formatted(.number.locale(locale).precision(.fractionLength(0...2))) + "\u{00A0}×"
+    }
+}
+
 enum IOSMediaTimePresentation {
     static func label(_ milliseconds: UInt64) -> String {
         let totalSeconds = milliseconds / 1_000
@@ -996,8 +1002,10 @@ struct IOSMediaPlayerView: View {
                 rateLabel(playbackState.playbackRate),
                 systemImage: "speedometer"
             )
+            .monospacedDigit()
             .lineLimit(1)
-            .frame(minWidth: 44)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 72)
         }
         .accessibilityLabel(String(localized: "Playback speed"))
         .disabled(isPreviewingInactiveItem)
@@ -1444,8 +1452,6 @@ struct IOSMediaPlayerView: View {
     }
 
     private func rateLabel(_ rate: Double) -> String {
-        rate == floor(rate)
-            ? "\(Int(rate))×"
-            : String(format: "%.2g×", rate)
+        IOSMediaPlaybackRatePresentation.label(rate)
     }
 }
