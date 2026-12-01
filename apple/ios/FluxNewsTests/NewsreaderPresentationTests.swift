@@ -2845,6 +2845,56 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertFalse(IOSArticleAudioPresentation.hasAudio(nil))
     }
 
+    @MainActor
+    func testListeningListIndicatorChangesWithoutRemeasuringOrMovingArticleContent() {
+        for mode in ArticlePresentationMode.allCases {
+            for width in [CGFloat(390), CGFloat(760)] {
+                let item = oracleItem(
+                    title: "Audio article", preview: "Preview", hasImage: true,
+                    hasComments: true, readingTimeMinutes: 12
+                )
+                let input = IOSUIKitArticleLayoutInput(
+                    item: item, hasAudio: true, mode: mode, previewLines: .standard,
+                    containerWidth: width, displayScale: 3, contentSizeCategory: .large,
+                    layoutDirection: .leftToRight
+                )
+                let metrics = IOSUIKitArticleLayoutEngine.metrics(for: input)
+                let cell = configuredOracleCell(item: item, mode: mode, previewLines: .standard, width: width)
+                func configure(isInListeningList: Bool) {
+                    cell.configure(
+                        item: item, hasAudio: true, isInListeningList: isInListeningList,
+                        mode: mode, previewLines: .standard, displayScale: 3,
+                        preparedLayoutMetrics: metrics
+                    )
+                }
+                configure(isInListeningList: false)
+                let height = measureUIKitArticleCell(cell, width: width)
+                let baseline = cell.layoutDiagnosticsForTesting
+                let solves = cell.measurementSolveCount
+                XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
+
+                cell.updateAudioPresentation(hasAudio: true, isInListeningList: true)
+                XCTAssertFalse(cell.listeningListIndicatorIsHiddenForTesting)
+                XCTAssertTrue(cell.accessibilityLabel?.contains(String(localized: "Listening List")) == true)
+                XCTAssertEqual(measureUIKitArticleCell(cell, width: width), height, accuracy: 0.5)
+                XCTAssertEqual(cell.layoutDiagnosticsForTesting, baseline)
+                XCTAssertEqual(cell.measurementSolveCount, solves)
+
+                cell.updateAudioPresentation(hasAudio: true, isInListeningList: false)
+                XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
+                XCTAssertFalse(cell.accessibilityLabel?.contains(String(localized: "Listening List")) == true)
+                XCTAssertEqual(measureUIKitArticleCell(cell, width: width), height, accuracy: 0.5)
+                XCTAssertEqual(cell.layoutDiagnosticsForTesting, baseline)
+
+                configure(isInListeningList: true)
+                XCTAssertFalse(cell.listeningListIndicatorIsHiddenForTesting)
+                cell.prepareForReuse()
+                configure(isInListeningList: false)
+                XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
+            }
+        }
+    }
+
     func testArticlePresentationModesAreStableAndVisualIsFirst() {
         XCTAssertEqual(ArticlePresentationMode.allCases, [.visual, .visualCompact, .compact])
         // The raw values persist in UserDefaults and sync through the core, so
@@ -6108,6 +6158,11 @@ final class NewsreaderPresentationTests: XCTestCase {
         update(state(isInListeningList: false))
         await controller.settleForTesting()
         let table = controller.tableViewForTesting
+        table.layoutIfNeeded()
+        let cell = try XCTUnwrap(table.cellForRow(at: IndexPath(row: 0, section: 0)) as? IOSUIKitArticleCell)
+        XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
+        let snapshotCount = controller.structuralSnapshotApplicationCount
+        let configureCount = controller.performanceSnapshot().configureCount
         let addConfiguration = try XCTUnwrap(
             controller.tableView(
                 table,
@@ -6130,6 +6185,10 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertTrue(playConfiguration.performsFirstActionWithFullSwipe)
 
         update(state(isInListeningList: true))
+        XCTAssertFalse(cell.listeningListIndicatorIsHiddenForTesting)
+        XCTAssertTrue(cell.accessibilityLabel?.contains(String(localized: "Listening List")) == true)
+        XCTAssertEqual(controller.structuralSnapshotApplicationCount, snapshotCount)
+        XCTAssertEqual(controller.performanceSnapshot().configureCount, configureCount)
         let removeConfiguration = try XCTUnwrap(
             controller.tableView(
                 table,
@@ -6151,7 +6210,12 @@ final class NewsreaderPresentationTests: XCTestCase {
             String(localized: "Play Audio")
         )
 
+        update(state(isInListeningList: false))
+        XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
+        update(state(isInListeningList: true))
+        XCTAssertFalse(cell.listeningListIndicatorIsHiddenForTesting)
         update(nil)
+        XCTAssertTrue(cell.listeningListIndicatorIsHiddenForTesting)
         XCTAssertNil(controller.tableView(
             table,
             trailingSwipeActionsConfigurationForRowAt: IndexPath(row: 0, section: 0)

@@ -1460,7 +1460,15 @@ class AndroidArticleTimelineTest {
                 AndroidArticleAccessory.Comments,
                 AndroidArticleAccessory.Audio,
             ),
-            AndroidArticleRowPolicy.accessories(article, hasAudio = true),
+            AndroidArticleRowPolicy.accessories(article, isInListeningList = true),
+        )
+        assertEquals(
+            listOf(
+                AndroidArticleAccessory.Unread,
+                AndroidArticleAccessory.Star,
+                AndroidArticleAccessory.Comments,
+            ),
+            AndroidArticleRowPolicy.accessories(article, isInListeningList = false),
         )
         assertFalse(
             AndroidArticleRowPolicy.showsImage(
