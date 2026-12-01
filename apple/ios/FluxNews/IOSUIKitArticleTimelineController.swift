@@ -498,6 +498,14 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
         )
         let audioAvailabilityChangedIDs = previousAudioArticleIDs
             .symmetricDifference(newAudioArticleIDs)
+        let listeningListChangedIDs = Set(audioActionStates.keys)
+            .union(newAudioActionStates.keys)
+            .filter {
+                (audioActionStates[$0]?.isInListeningList == true)
+                    != (newAudioActionStates[$0]?.isInListeningList == true)
+            }
+        let audioPresentationChangedIDs = audioAvailabilityChangedIDs
+            .union(listeningListChangedIDs)
 
         mode = newMode
         previewLines = newPreviewLines
@@ -508,14 +516,15 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
         markReadOnScrolloverEnabled = newMarkReadOnScrolloverEnabled
         swipeConfiguration = newSwipeConfiguration
         audioActionStates = newAudioActionStates
-        if !audioAvailabilityChangedIDs.isEmpty {
+        if !audioPresentationChangedIDs.isEmpty {
             for cell in materializedVisibleArticleCells() {
                 guard let articleID = cell.representedArticleID,
-                      audioAvailabilityChangedIDs.contains(articleID) else {
+                      audioPresentationChangedIDs.contains(articleID) else {
                     continue
                 }
-                cell.updateAudioAvailability(
-                    newAudioArticleIDs.contains(articleID)
+                cell.updateAudioPresentation(
+                    hasAudio: newAudioArticleIDs.contains(articleID),
+                    isInListeningList: newAudioActionStates[articleID]?.isInListeningList == true
                 )
             }
         }
@@ -671,6 +680,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
             hasAudio: IOSArticleAudioPresentation.hasAudio(
                 audioActionStates[item.article.id]
             ),
+            isInListeningList: audioActionStates[item.article.id]?.isInListeningList == true,
             mode: mode,
             previewLines: previewLines,
             showRelativePublicationTime: showRelativePublicationTime,
@@ -797,10 +807,11 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
             image: feedIconPresentationBridge?.feedIcon(for: item.article.feedId, variant: iconVariant),
             title: item.content.article.feedTitle
         )
-        cell.updateAudioAvailability(
-            IOSArticleAudioPresentation.hasAudio(
+        cell.updateAudioPresentation(
+            hasAudio: IOSArticleAudioPresentation.hasAudio(
                 audioActionStates[articleID]
-            )
+            ),
+            isInListeningList: audioActionStates[articleID]?.isInListeningList == true
         )
     }
 

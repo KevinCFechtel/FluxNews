@@ -55,6 +55,7 @@ import uniffi.flux_uniffi.FeedIconVariant
 internal fun AndroidArticleTimelineRow(
     article: ArticleSummary,
     hasAudio: Boolean,
+    isInListeningList: Boolean,
     preferences: AndroidArticlePreferenceState,
     publicationReferenceMillis: Long,
     feedIconPng: ByteArray?,
@@ -74,6 +75,7 @@ internal fun AndroidArticleTimelineRow(
             ArticleMetadataRow(
                 article = article,
                 hasAudio = hasAudio,
+                isInListeningList = isInListeningList,
                 feedIconPng = feedIconPng,
                 feedIconVariant = feedIconVariant,
                 onRequestFeedIcon = onRequestFeedIcon,
@@ -291,6 +293,7 @@ private fun AndroidVisualCompactFlowBody(
 private fun ArticleMetadataRow(
     article: ArticleSummary,
     hasAudio: Boolean,
+    isInListeningList: Boolean,
     feedIconPng: ByteArray?,
     feedIconVariant: FeedIconVariant,
     onRequestFeedIcon: suspend (Long, FeedIconVariant) -> Unit,
@@ -324,6 +327,7 @@ private fun ArticleMetadataRow(
         ArticleAccessories(
             article = article,
             hasAudio = hasAudio,
+            isInListeningList = isInListeningList,
         )
     }
 }
@@ -568,7 +572,9 @@ private fun ArticleImage(
 private fun ArticleAccessories(
     article: ArticleSummary,
     hasAudio: Boolean,
+    isInListeningList: Boolean,
 ) {
+    val accessories = AndroidArticleRowPolicy.accessories(article, isInListeningList)
     val supportingColor = MaterialTheme.colorScheme.onSurface.copy(
         alpha = AndroidArticleStatusPresentationPolicy.supportingAlpha(article.isRead),
     )
@@ -577,12 +583,17 @@ private fun ArticleAccessories(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (hasAudio) {
-            Icon(
-                painter = painterResource(R.drawable.ic_headphones),
-                contentDescription = stringResource(R.string.article_audio),
-                modifier = Modifier.size(16.dp),
-                tint = supportingColor,
-            )
+            // Membership changes only the glyph, not the existing audio slot.
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                if (AndroidArticleAccessory.Audio in accessories) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_headphones),
+                        contentDescription = stringResource(R.string.nav_listening_list),
+                        modifier = Modifier.size(16.dp),
+                        tint = supportingColor,
+                    )
+                }
+            }
         }
         if (article.commentsUrl.isNotBlank()) {
             Icon(
@@ -594,7 +605,7 @@ private fun ArticleAccessories(
         }
 
         // Star and unread keep fixed slots so status-only mutations do not move
-        // the feed title or the immutable comments/audio accessories.
+        // the feed title or the comments/audio slots.
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
             if (article.isStarred) {
                 Icon(

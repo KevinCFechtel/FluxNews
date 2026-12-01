@@ -885,6 +885,7 @@ internal fun AndroidSearchDestination(
                                     AndroidArticleTimelineRow(
                                         article = article,
                                         hasAudio = hasAudio,
+                                        isInListeningList = state.mediaActionStates[article.id]?.isInListeningList == true,
                                         preferences = preferences,
                                         publicationReferenceMillis = referenceMillis,
                                         feedIconPng = state.feedIconPngByFeedId[article.feedId],

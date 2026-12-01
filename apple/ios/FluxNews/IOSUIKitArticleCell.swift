@@ -136,7 +136,7 @@ final class IOSUIKitArticleCell: UITableViewCell {
     private var currentIsRead = false
     private var currentIsStarred = false
     private var currentHasComments = false
-    private var currentHasAudio = false
+    private var currentIsInListeningList = false
     /// Late image arrivals normally fade in. The timeline disables that
     /// transition while the table is actively moving so image pixels still
     /// appear immediately without adding overlapping Core Animation work.
@@ -678,6 +678,7 @@ final class IOSUIKitArticleCell: UITableViewCell {
     func configure(
         item: IOSUIKitArticleTimelineItem,
         hasAudio: Bool = false,
+        isInListeningList: Bool = false,
         mode: ArticlePresentationMode,
         previewLines: ArticlePreviewLines,
         showRelativePublicationTime: Bool = false,
@@ -698,7 +699,7 @@ final class IOSUIKitArticleCell: UITableViewCell {
         currentShowsRelativePublicationTime = showRelativePublicationTime
         currentPublishedDate = showRelativePublicationTime ? item.content.publishedAge : item.content.publishedDate
         currentReadingTime = item.content.readingTime
-        updateAudioAvailability(hasAudio)
+        updateAudioPresentation(hasAudio: hasAudio, isInListeningList: isInListeningList)
         titleLabel.text = currentTitle
         feedTitleLabel.text = currentFeedTitle
         dateLabel.text = currentPublishedDate
@@ -907,9 +908,11 @@ final class IOSUIKitArticleCell: UITableViewCell {
         updateAccessibility()
     }
 
-    func updateAudioAvailability(_ hasAudio: Bool) {
-        currentHasAudio = hasAudio
-        audioContainer.isHidden = !hasAudio
+    func updateAudioPresentation(hasAudio: Bool, isInListeningList: Bool) {
+        currentIsInListeningList = isInListeningList
+        audioContainer.isHidden = !isInListeningList
+        // Keep the existing audio slot so membership-only updates never
+        // remeasure content or move the feed title.
         let slot = preparedLayoutMetrics?.starFrame.width
             ?? IOSUIKitArticleGeometry.commentSlotSize
         audioWidthConstraint.constant = hasAudio ? slot : 0
@@ -920,6 +923,7 @@ final class IOSUIKitArticleCell: UITableViewCell {
         landscapeReadingTimeIconView.image = UIImage(
             systemName: hasAudio ? "headphones" : "doc.text"
         )
+        updateAccessibility()
         contentView.setNeedsLayout()
     }
 
@@ -969,6 +973,7 @@ final class IOSUIKitArticleCell: UITableViewCell {
     var feedIconPresentationForTesting: (imageHidden: Bool, fallbackHidden: Bool, clipsToBounds: Bool, cornerRadius: CGFloat) {
         (feedIconImageView.isHidden, feedIconFallbackLabel.isHidden, feedIconContainer.clipsToBounds, feedIconContainer.layer.cornerRadius)
     }
+    var listeningListIndicatorIsHiddenForTesting: Bool { audioContainer.isHidden }
 
     struct LayoutDiagnostics: Equatable {
         let contentBounds: CGRect
@@ -1198,7 +1203,8 @@ final class IOSUIKitArticleCell: UITableViewCell {
     private func updateAccessibility() {
         let reading = currentReadingTime.map { ", \(String(localized: "Reading time")) \($0)" } ?? ""
         let topics = currentTopicsAccessibilityLabel.map { ", \($0)" } ?? ""
-        accessibilityLabel = "\(currentTitle), \(currentFeedTitle), \(currentPublishedDate)\(reading)\(topics), \(currentIsRead ? String(localized: "Read") : String(localized: "Unread"))\(currentIsStarred ? String(localized: ", starred") : "")"
+        let listeningList = currentIsInListeningList ? ", \(String(localized: "Listening List"))" : ""
+        accessibilityLabel = "\(currentTitle), \(currentFeedTitle), \(currentPublishedDate)\(reading)\(topics), \(currentIsRead ? String(localized: "Read") : String(localized: "Unread"))\(currentIsStarred ? String(localized: ", starred") : "")\(listeningList)"
         accessibilityValue = currentIsRead
             ? (currentIsStarred ? String(localized: "Read, starred") : String(localized: "Read"))
             : (currentIsStarred ? String(localized: "Unread, starred") : String(localized: "Unread"))

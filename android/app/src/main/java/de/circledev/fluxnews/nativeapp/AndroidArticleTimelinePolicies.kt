@@ -17,11 +17,11 @@ internal object AndroidArticleStatusPresentationPolicy {
 internal object AndroidArticleRowPolicy {
     private const val WIDE_LAYOUT_THRESHOLD_DP = 600
 
-    fun accessories(article: ArticleSummary, hasAudio: Boolean): List<AndroidArticleAccessory> = buildList {
+    fun accessories(article: ArticleSummary, isInListeningList: Boolean): List<AndroidArticleAccessory> = buildList {
         if (!article.isRead) add(AndroidArticleAccessory.Unread)
         if (article.isStarred) add(AndroidArticleAccessory.Star)
         if (article.commentsUrl.isNotBlank()) add(AndroidArticleAccessory.Comments)
-        if (hasAudio) add(AndroidArticleAccessory.Audio)
+        if (isInListeningList) add(AndroidArticleAccessory.Audio)
     }
 
     fun showsImage(mode: AndroidArticlePresentationMode, imageUrl: String?): Boolean =
