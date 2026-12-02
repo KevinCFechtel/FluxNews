@@ -113,7 +113,7 @@ jobs:
       - name: Prepare SDK and NDK
         run: |
           cli="$ANDROID_HOME/cmdline-tools/22.0/bin/android"
-          "$cli" --sdk="$ANDROID_HOME" sdk install platforms/android-37.0
+          "$cli" --sdk="$ANDROID_HOME" sdk install platforms/android-37.1
           "$cli" --sdk="$ANDROID_HOME" sdk install build-tools/37.0.0
           "$cli" --sdk="$ANDROID_HOME" sdk install ndk/29.0.14206865
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"

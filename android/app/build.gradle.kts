@@ -47,7 +47,11 @@ val buildVersionName = providers.gradleProperty("fluxBuildVersionName").orElse("
 
 android {
     namespace = "de.circledev.fluxnews.nativeapp"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig { applicationId = "de.circle_dev.flux_news"; minSdk = 29; targetSdk = 36; versionCode = buildVersionCode.get(); versionName = buildVersionName.get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     signingConfigs {
         if (developmentBundleSigningProperties.isNotEmpty()) {
