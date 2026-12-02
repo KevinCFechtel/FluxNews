@@ -226,8 +226,18 @@ require("security" in ci_jobs and "security]" in ci_jobs["gate"],
         "Required CI Gate must depend on the security regression gate")
 require("uses: ./.github/workflows/dependency-security.yml" in ci_jobs["security"],
         "PR security job must reuse the audited workflow")
-require("base_sha: ${{ github.event.pull_request.base.sha }}" in ci_jobs["security"],
-        "PR audit must compare with the exact event base SHA")
+require("ref: ${{ github.sha }}" in ci_jobs["changes"],
+        "PR selection must check out the immutable proposed merge commit")
+require('detect --pr-head "$PR_HEAD_SHA"' in ci_jobs["changes"] and
+        "PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}" in ci_jobs["changes"],
+        "PR selection must verify the merge checkout against the event head")
+require("base_sha: ${{ steps.select.outputs.base_sha }}" in ci_jobs["changes"],
+        "PR selection must expose the actual merge parent as the comparison base")
+for consumer in ("security", "android"):
+    require("base_sha: ${{ needs.changes.outputs.base_sha }}" in ci_jobs[consumer],
+            f"PR {consumer} checks must use the same verified merge-parent base")
+require("github.event.pull_request.base.sha" not in CI,
+        "PR selection and auditing must not use a potentially stale event base")
 require("source_sha: ${{ github.sha }}" in ci_jobs["security"],
         "PR audit must inspect GitHub's proposed merge commit")
 require("pull_request:" not in SECURITY, "PR audits must be owned by the required CI workflow")

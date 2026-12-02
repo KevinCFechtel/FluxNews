@@ -59,7 +59,12 @@ policy, not an exception or a maintainer override.
 
 `Build/rustsec_gate.py --base <full-PR-base-SHA> --output <report-directory>`
 audits `core/Cargo.lock` from the exact PR base commit and the proposed GitHub
-merge commit. It does not resolve manifests or execute dependency build scripts.
+merge commit. CI derives that base from the checked-out merge commit's first
+parent and verifies that its second parent matches the event's PR head. Change
+selection, Android localization checks and the security comparison share this
+base; the event's potentially stale base SHA must not attribute intervening
+`main` changes to the PR. A missing/mismatched merge checkout blocks detection.
+The audit does not resolve manifests or execute dependency build scripts.
 Both audits use one clean, private checkout of the current RustSec advisory
 database, with independent fetching disabled. The source SHAs, database SHA,
 complete JSON/stderr reports and comparison are retained as CI artifacts; the

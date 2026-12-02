@@ -20,7 +20,7 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 rand = "0.10.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-sha2 = "0.11.1"
+sha2 = "0.11.3"
 symphonia = { version = "0.6.1", default-features = false, features = ["all-formats", "all-meta", "flac", "mp3"] }
 rustls-platform-verifier = "0.7.1"
 thiserror = "2.0.21"
