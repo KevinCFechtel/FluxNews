@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Fast, offline contract tests for selective CI and required gate behavior."""
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
-from ci_gate import JOBS, evaluate_needs, select_jobs
+from ci_gate import JOBS, changed_paths, evaluate_needs, pull_request_base, select_jobs
 
 
 def selectors(*paths: str) -> dict[str, bool]:
@@ -139,6 +142,76 @@ class CISelectionTests(unittest.TestCase):
     def test_archived_flutter_does_not_build_native(self):
         self.assertEqual(
             selected("Archived/Flutter/docs/OLD.md"), set()
+        )
+
+
+class GitComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.repo = Path(self.directory.name)
+        self.git("init", "--quiet", "-b", "main")
+        self.git("config", "user.name", "CI Test")
+        self.git("config", "user.email", "ci@example.invalid")
+        self.event_base = self.commit("README.md", "Initial state")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.repo, text=True, stderr=subprocess.PIPE,
+        ).strip()
+
+    def commit(self, path, text):
+        target = self.repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        self.git("add", path)
+        self.git("commit", "--quiet", "-m", path)
+        return self.git("rev-parse", "HEAD")
+
+    def merge_pr_after_main_advances(self):
+        self.git("checkout", "--quiet", "-b", "pr")
+        pr_head = self.commit("android/app/build.gradle.kts", "Android SDK change")
+        self.git("checkout", "--quiet", "main")
+        self.commit("apple/ios/FluxNews/App.swift", "Unrelated Apple change")
+        actual_base = self.commit("core/Cargo.lock", "Unrelated dependency change")
+        self.git("merge", "--quiet", "--no-ff", "-m", "Proposed PR merge", "pr")
+        return pr_head, actual_base
+
+    def test_intervening_main_changes_are_not_attributed_to_android_pr(self):
+        pr_head, actual_base = self.merge_pr_after_main_advances()
+        base = pull_request_base(pr_head, self.repo)
+        self.assertEqual(base, actual_base)
+        self.assertNotEqual(base, self.event_base)
+        self.assertEqual(changed_paths(base, self.repo), ["android/app/build.gradle.kts"])
+        self.assertEqual(
+            {job for job, run in select_jobs(changed_paths(base, self.repo)).items() if run},
+            {"android", "fdroid"},
+        )
+        self.assertIn("core/Cargo.lock", changed_paths(self.event_base, self.repo))
+        self.assertIn("apple/ios/FluxNews/App.swift", changed_paths(self.event_base, self.repo))
+
+    def test_merge_checkout_must_match_expected_pr_head(self):
+        self.merge_pr_after_main_advances()
+        with self.assertRaises(ValueError):
+            pull_request_base(self.event_base, self.repo)
+
+    def test_plain_head_checkout_is_rejected(self):
+        with self.assertRaises(ValueError):
+            pull_request_base(self.event_base, self.repo)
+
+    def test_invalid_or_abbreviated_pr_head_is_rejected(self):
+        for value in ("", "HEAD", self.event_base[:8], "--all"):
+            with self.assertRaises(ValueError):
+                pull_request_base(value, self.repo)
+
+    def test_deleted_and_added_paths_are_both_checked(self):
+        self.commit("apple/ios/old.swift", "Same content")
+        base = self.git("rev-parse", "HEAD")
+        self.git("mv", "apple/ios/old.swift", "apple/ios/new.swift")
+        self.git("commit", "--quiet", "-m", "Rename")
+        self.assertEqual(
+            changed_paths(base, self.repo),
+            ["apple/ios/new.swift", "apple/ios/old.swift"],
         )
 
 

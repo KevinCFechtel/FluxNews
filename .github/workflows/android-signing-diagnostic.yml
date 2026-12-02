@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           cli="${ANDROID_HOME}/cmdline-tools/22.0/bin/android"
-          "${cli}" --sdk="${ANDROID_HOME}" sdk install "platforms/android-37.0"
+          "${cli}" --sdk="${ANDROID_HOME}" sdk install "platforms/android-37.1"
           "${cli}" --sdk="${ANDROID_HOME}" sdk install "build-tools/37.0.0"
           "${cli}" --sdk="${ANDROID_HOME}" sdk install "ndk/${ANDROID_NDK_VERSION}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "${GITHUB_ENV}"

@@ -2,7 +2,8 @@
 """Select impacted native CI jobs and verify the single required status gate.
 
 PR selection compares the exact checkout tree (GitHub's pull-request merge ref)
-with the event's base commit. No external action, token, or API is required.
+with that merge commit's first parent, after verifying the PR head is its second
+parent. No external action, token, or API is required.
 """
 from __future__ import annotations
 
@@ -101,18 +102,29 @@ def select_jobs(paths: list[str]) -> dict[str, bool]:
     return result
 
 
-def changed_paths(base: str) -> list[str]:
+def pull_request_base(pr_head: str, repo: Path = ROOT) -> str:
+    if not re.fullmatch(r"[0-9a-f]{40}", pr_head):
+        raise ValueError("PR head must be a full lowercase Git commit SHA")
+    parents = subprocess.check_output(
+        ["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=repo, text=True,
+    ).strip().split()
+    if len(parents) != 3 or parents[2] != pr_head:
+        raise ValueError("Checkout must be the two-parent GitHub merge commit for the expected PR head")
+    return parents[1]
+
+
+def changed_paths(base: str, repo: Path = ROOT) -> list[str]:
     if not re.fullmatch(r"[0-9a-f]{40}", base):
         raise ValueError("PR base must be a full lowercase Git commit SHA")
     subprocess.run(
         ["git", "cat-file", "-e", f"{base}^{{commit}}"],
-        cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
+        cwd=repo, check=True, stdout=subprocess.DEVNULL,
     )
     # --no-renames includes BOTH the removed and added paths for a rename.
     # This is intentionally conservative: no job may disappear due to a move.
     output = subprocess.check_output(
         ["git", "diff", "--name-only", "--no-renames", "-z", base, "HEAD"],
-        cwd=ROOT,
+        cwd=repo,
     )
     return [
         name for name in output.decode("utf-8", errors="surrogateescape").split("\0")
@@ -144,17 +156,24 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     detect = commands.add_parser("detect")
-    detect.add_argument("--base", required=True)
+    comparison = detect.add_mutually_exclusive_group(required=True)
+    comparison.add_argument("--base", help="Explicit base SHA for local comparisons")
+    comparison.add_argument("--pr-head", help="Expected PR head; derive base from the checked-out merge commit")
     commands.add_parser("verify")
     args = parser.parse_args()
 
     if args.command == "detect":
         try:
-            paths = changed_paths(args.base)
+            base = pull_request_base(args.pr_head) if args.pr_head else args.base
+            paths = changed_paths(base)
         except (ValueError, subprocess.CalledProcessError) as exc:
             print(f"::error::CI file detection failed: {exc}", file=sys.stderr)
             return 1
         chosen = select_jobs(paths)
+        print(f"CI comparison base: {base}")
+        if "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                out.write(f"base_sha={base}\n")
         print(f"CI changed files: {len(paths)}")
         for name in SELECTORS:
             value = "true" if chosen[name] else "false"

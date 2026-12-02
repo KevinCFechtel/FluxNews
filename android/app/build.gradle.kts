@@ -47,7 +47,11 @@ val buildVersionName = providers.gradleProperty("fluxBuildVersionName").orElse("
 
 android {
     namespace = "de.circledev.fluxnews.nativeapp"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig { applicationId = "de.circle_dev.flux_news"; minSdk = 29; targetSdk = 36; versionCode = buildVersionCode.get(); versionName = buildVersionName.get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     signingConfigs {
         if (developmentBundleSigningProperties.isNotEmpty()) {
@@ -179,7 +183,7 @@ baselineProfile {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.activity:activity-compose:1.13.0")

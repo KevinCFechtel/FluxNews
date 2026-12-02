@@ -22,9 +22,11 @@ jobs:
       contracts: ${{ steps.select.outputs.contracts }}
       armv7: ${{ steps.select.outputs.armv7 }}
       security: ${{ steps.select.outputs.security }}
+      base_sha: ${{ steps.select.outputs.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Test CI selection and required gate contracts
@@ -32,8 +34,8 @@ jobs:
       - id: select
         name: Detect changed paths (fail closed)
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 Build/ci_gate.py detect --base "$BASE_SHA"
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 Build/ci_gate.py detect --pr-head "$PR_HEAD_SHA"
 
   rust:
     name: Rust
@@ -48,6 +50,7 @@ jobs:
     uses: ./.github/workflows/android.yml
     with:
       include_armv7: ${{ needs.changes.outputs.armv7 == 'true' }}
+      base_sha: ${{ needs.changes.outputs.base_sha }}
 
   apple:
     name: Apple
@@ -76,7 +79,7 @@ jobs:
     uses: ./.github/workflows/dependency-security.yml
     with:
       source_sha: ${{ github.sha }}
-      base_sha: ${{ github.event.pull_request.base.sha }}
+      base_sha: ${{ needs.changes.outputs.base_sha }}
 
   gate:
     name: CI Gate

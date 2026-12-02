@@ -3,6 +3,10 @@ name: Android
 on:
   workflow_call:
     inputs:
+      base_sha:
+        required: false
+        type: string
+        default: ""
       include_armv7:
         required: false
         type: boolean
@@ -40,7 +44,7 @@ jobs:
         run: python3 android/Build/check-localization.py --all
       - name: Check new Android UI text is localizable
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.event.before }}
         run: |
           # Only diffs crossing the Flutter-to-native cutover use the imported
           # native baseline. Later changes remain subject to the normal PR/push
@@ -65,7 +69,7 @@ jobs:
         run: |
           ANDROID_CLI="${ANDROID_HOME}/cmdline-tools/22.0/bin/android"
           test -x "${ANDROID_CLI}"
-          "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "platforms/android-37.0"
+          "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "platforms/android-37.1"
           "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "build-tools/37.0.0"
           "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "ndk/${ANDROID_NDK_VERSION}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "${GITHUB_ENV}"
