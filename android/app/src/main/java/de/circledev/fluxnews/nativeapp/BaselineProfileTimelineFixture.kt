@@ -57,6 +57,7 @@ internal fun BaselineProfileTimelineFixture() {
                         AndroidArticleTimelineRow(
                             article = article,
                             hasAudio = hasAudio,
+                            isInListeningList = hasAudio && article.id % 2L == 0L,
                             preferences = preferences,
                             publicationReferenceMillis = publicationReferenceMillis,
                             feedIconPng = null,

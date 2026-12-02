@@ -63,6 +63,13 @@ Feed icons, including available normal/dark variants from Core, should be used b
 
 Article-row accessory order is semantic and stable. Measured from the visual outer edge inward in a horizontal group, or from the top downward in a vertical rail, the order is: **Unread → Star → Comments → Audio**. Optional audio duration belongs to the Audio accessory and must not become an independent slot. Platform/layout variants may change the axis but not this semantic ordering.
 
+The headphones accessory in the feed/source-name row indicates **Listening List
+membership**, not mere audio availability. Show it only while the article is
+in the Listening List, including Search results. Adding/removing membership
+updates this status without replacing the visible article snapshot; the existing
+audio slot stays reserved to keep geometry stable. Audio availability still
+governs audio actions and the audio-duration icon in the publication row.
+
 Native mobile clients provide the retained article presentation modes **Compact**, **Visual**, and **Visual Compact**. Across productive variants, feed/source metadata precedes the headline and the publication row follows the headline. The publication row uses either the localized absolute publication date/time or the configured localized relative age. When Miniflux reading time is available, it is shown inline with that publication value rather than becoming a separate row. Miniflux `reading_time` is persisted and projected through Core/UniFFI; native clients must not independently estimate it.
 
 Visual Compact must retain its article title; adding publication or reading-time metadata must never collapse the headline. Article audio availability is consumed from a batched/article-level Core projection. Productive list rows must not perform per-row enclosure/media queries merely to populate the Audio accessory.

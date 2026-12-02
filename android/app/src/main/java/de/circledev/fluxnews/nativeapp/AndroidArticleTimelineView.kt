@@ -420,6 +420,7 @@ internal fun AndroidArticleTimeline(
                         AndroidArticleTimelineRow(
                             article = presentedArticle,
                             hasAudio = hasAudio,
+                            isInListeningList = state.mediaActionStates[article.id]?.isInListeningList == true,
                             preferences = loadedArticlePreferences,
                             publicationReferenceMillis = publicationReferenceMillis,
                             feedIconPng = state.feedIconPngByFeedId[article.feedId],

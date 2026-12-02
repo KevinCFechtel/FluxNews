@@ -26,7 +26,7 @@ rustls-platform-verifier = "0.7.1"
 thiserror = "2.0.21"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls", "platform-verifier"] }
 url = "2.5.9"
-uniffi = { version = "0.32.2", features = ["cli"] }
+uniffi = { version = "0.33.0", features = ["cli"] }
 tempfile = "3.27.0"
 tiny-skia = "0.12.0"
 tracing = "0.1.44"
