@@ -18,49 +18,56 @@ struct ArticleListView: View {
         )
         let iconVariant = IOSFeedIconPresentation.variant(isDark: colorScheme == .dark)
 
-        Group {
-            if case let .error(message) = emptyState {
-                ContentUnavailableView("Unable to Load Articles", systemImage: "exclamationmark.triangle", description: Text(message))
-            } else if case .syncing = emptyState {
-                ProgressView("News syncing…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if case .loading = emptyState {
-                ProgressView("Loading articles")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if case .noNews = emptyState {
-                ContentUnavailableView("No News", systemImage: "newspaper")
-            } else {
-                IOSUIKitArticleTimelineView(
-                    structuralState: store.timelineStructuralState,
-                    presentationBridge: store.timelinePresentationBridge,
-                    feedIconPresentationBridge: store.timelinePresentationBridge,
-                    mode: store.articlePresentationMode,
-                    previewLines: store.articlePreviewLines,
-                    showRelativePublicationTime: store.showRelativePublicationTime,
-                    iconVariant: iconVariant,
-                    feedIconRequestRevision: store.feedIconRequestRevision,
-                    scrollResetRevision: store.scrollResetRevision,
-                    markReadOnScrolloverEnabled: store.markReadOnScrolloverEnabled,
-                    swipeConfiguration: store.articleSwipeConfiguration,
-                    audioActionStates: store.articleAudioActionStates,
-                    showsRefreshControl: true,
-                    naturalTopContentInset: naturalTopContentInset,
-                    usesNativeTopEdgeEffect: usesNativeTopEdgeEffect,
-                    onArticleTap: onArticleTap,
-                    onArticleAction: onArticleAction,
-                    onArticleMediaAction: onArticleMediaAction,
-                    onSetRead: { article, read in store.setRead(article, read: read) },
-                    onSetStarred: { article, starred in store.setStarred(article, starred: starred) },
-                    onRequestFeedIcon: { feedID, variant, displayScale in store.requestFeedIcon(feedID, variant: variant, displayScale: displayScale) },
-                    onRefresh: { await store.syncManually() },
-                    onApproachingEnd: { store.loadNextTimelinePage() },
-                    onMeaningfulInteraction: { store.markMeaningfulInteraction() },
-                    onScrolloverBatch: { store.flushScrollover($0) },
-                    onScrolloverDirection: { store.receiveScrolloverDirection($0) },
-                    onScrolloverPhase: { store.setScrolloverPresentationPhase($0) }
-                )
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
+        ZStack {
+            // Keep the native scroll/refresh owner mounted across empty,
+            // loading and populated snapshots.
+            IOSUIKitArticleTimelineView(
+                structuralState: store.timelineStructuralState,
+                presentationBridge: store.timelinePresentationBridge,
+                feedIconPresentationBridge: store.timelinePresentationBridge,
+                mode: store.articlePresentationMode,
+                previewLines: store.articlePreviewLines,
+                showRelativePublicationTime: store.showRelativePublicationTime,
+                iconVariant: iconVariant,
+                feedIconRequestRevision: store.feedIconRequestRevision,
+                scrollResetRevision: store.scrollResetRevision,
+                markReadOnScrolloverEnabled: store.markReadOnScrolloverEnabled,
+                swipeConfiguration: store.articleSwipeConfiguration,
+                audioActionStates: store.articleAudioActionStates,
+                showsRefreshControl: true,
+                naturalTopContentInset: naturalTopContentInset,
+                usesNativeTopEdgeEffect: usesNativeTopEdgeEffect,
+                onArticleTap: onArticleTap,
+                onArticleAction: onArticleAction,
+                onArticleMediaAction: onArticleMediaAction,
+                onSetRead: { article, read in store.setRead(article, read: read) },
+                onSetStarred: { article, starred in store.setStarred(article, starred: starred) },
+                onRequestFeedIcon: { feedID, variant, displayScale in store.requestFeedIcon(feedID, variant: variant, displayScale: displayScale) },
+                onRefresh: {
+                    guard !store.isSyncing else { return }
+                    await store.syncManually()
+                },
+                onApproachingEnd: { store.loadNextTimelinePage() },
+                onMeaningfulInteraction: { store.markMeaningfulInteraction() },
+                onScrolloverBatch: { store.flushScrollover($0) },
+                onScrolloverDirection: { store.receiveScrolloverDirection($0) },
+                onScrolloverPhase: { store.setScrolloverPresentationPhase($0) }
+            )
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+            Group {
+                if case let .error(message) = emptyState {
+                    ContentUnavailableView("Unable to Load Articles", systemImage: "exclamationmark.triangle", description: Text(message))
+                } else if case .syncing = emptyState {
+                    ProgressView("News syncing…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if case .loading = emptyState {
+                    ProgressView("Loading articles")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if case .noNews = emptyState {
+                    ContentUnavailableView("No News", systemImage: "newspaper")
+                }
             }
+            .allowsHitTesting(false)
         }
         .background(.background)
         .overlay(alignment: .bottom) {

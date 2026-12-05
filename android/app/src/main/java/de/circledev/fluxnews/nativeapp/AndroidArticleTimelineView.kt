@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -85,6 +86,7 @@ internal fun AndroidArticleTimeline(
         categoryFeedIds = categoryFeedIds,
     )
     val listState = rememberLazyListState()
+    val nextCursor by rememberUpdatedState(state.nextCursor)
     val scrolloverTracker = remember { AndroidScrolloverTracker() }
     val actionScope = rememberCoroutineScope()
     val actionSnackbar = remember { SnackbarHostState() }
@@ -293,18 +295,18 @@ internal fun AndroidArticleTimeline(
         }
         scrolloverTracker.synchronizeIdlePosition(listState.firstVisibleItemIndex)
         snapshotFlow {
-            Triple(
-                listState.firstVisibleItemIndex,
+            Pair(
+                AndroidScrolloverPositionSample(
+                    firstVisibleIndex = listState.firstVisibleItemIndex,
+                    atDatasetEnd = !listState.canScrollForward && nextCursor == null,
+                    atListStart = !listState.canScrollBackward,
+                ),
                 listState.isScrollInProgress,
-                !listState.canScrollForward && state.nextCursor == null,
             )
         }
-            .collect { (firstVisibleIndex, scrolling, atDatasetEnd) ->
+            .collect { (sample, scrolling) ->
                 val candidates = scrolloverTracker.observe(
-                    sample = AndroidScrolloverPositionSample(
-                        firstVisibleIndex = firstVisibleIndex,
-                        atDatasetEnd = atDatasetEnd,
-                    ),
+                    sample = sample,
                     scrolling = scrolling,
                     enabled = true,
                 )
@@ -357,6 +359,82 @@ internal fun AndroidArticleTimeline(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val availableWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
     val availableWidthDp = availableWidth.value.toInt()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topContentPadding, bottom = bottomOverlayPadding),
+    ) {
+        items(
+            items = state.articles,
+            key = { article -> article.id },
+            contentType = { article ->
+                AndroidArticleRowPolicy.layoutVariant(
+                    mode = loadedArticlePreferences.presentationMode,
+                    imageUrl = article.imageUrl,
+                    availableWidthDp = availableWidthDp,
+                )
+            },
+        ) { article ->
+            val hasAudio = article.id in state.audioArticleIds
+            val presentation by store.rowPresentationState(article).collectAsState()
+            val presentedArticle = remember(
+                article,
+                presentation.isRead,
+                presentation.isStarred,
+            ) {
+                article.copy(
+                    isRead = presentation.isRead,
+                    isStarred = presentation.isStarred,
+                )
+            }
+            AndroidArticleSwipeContainer(
+                article = presentedArticle,
+                hasAudio = hasAudio,
+                configuration = loadedArticlePreferences.swipeConfiguration,
+                mediaActionsEnabled = true,
+                mediaState = state.mediaActionStates[article.id],
+                rowWidth = maxWidth,
+                onOpen = { onOpenArticle(presentedArticle) },
+                onSwipeAction = { action -> performSwipeAction(presentedArticle, action) },
+                onContextAction = { action -> performContextAction(presentedArticle, action) },
+            ) {
+                AndroidArticleTimelineRow(
+                    article = presentedArticle,
+                    hasAudio = hasAudio,
+                    isInListeningList = state.mediaActionStates[article.id]?.isInListeningList == true,
+                    preferences = loadedArticlePreferences,
+                    publicationReferenceMillis = publicationReferenceMillis,
+                    feedIconPng = state.feedIconPngByFeedId[article.feedId],
+                    feedIconVariant = feedIconVariant,
+                    availableWidth = availableWidth,
+                    onRequestFeedIcon = store::ensureFeedIcon,
+                )
+            }
+        }
+
+        if (state.articles.isNotEmpty() && state.loadingNextPage) {
+            item(key = "timeline-loading-more") {
+                Box(
+                    Modifier.fillMaxWidth().padding(20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+        } else if (state.articles.isNotEmpty() && errorMessage != null) {
+            item(key = "timeline-page-error") {
+                TimelineMessage(
+                    message = errorMessage,
+                    actionLabel = stringResource(R.string.list_retry),
+                    onAction = { actionScope.launch { store.loadNextPage() } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    // Non-interactive messages leave the full-size LazyColumn underneath as the
+    // native nested-scroll target, even with zero items. Only Retry consumes taps.
     when {
         state.initialLoading && state.articles.isEmpty() -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -376,81 +454,6 @@ internal fun AndroidArticleTimeline(
                 message = stringResource(R.string.timeline_empty),
                 modifier = Modifier.fillMaxSize(),
             )
-        }
-        else -> {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = topContentPadding, bottom = bottomOverlayPadding),
-            ) {
-                items(
-                    items = state.articles,
-                    key = { article -> article.id },
-                    contentType = { article ->
-                        AndroidArticleRowPolicy.layoutVariant(
-                            mode = loadedArticlePreferences.presentationMode,
-                            imageUrl = article.imageUrl,
-                            availableWidthDp = availableWidthDp,
-                        )
-                    },
-                ) { article ->
-                    val hasAudio = article.id in state.audioArticleIds
-                    val presentation by store.rowPresentationState(article).collectAsState()
-                    val presentedArticle = remember(
-                        article,
-                        presentation.isRead,
-                        presentation.isStarred,
-                    ) {
-                        article.copy(
-                            isRead = presentation.isRead,
-                            isStarred = presentation.isStarred,
-                        )
-                    }
-                    AndroidArticleSwipeContainer(
-                        article = presentedArticle,
-                        hasAudio = hasAudio,
-                        configuration = loadedArticlePreferences.swipeConfiguration,
-                        mediaActionsEnabled = true,
-                        mediaState = state.mediaActionStates[article.id],
-                        rowWidth = maxWidth,
-                        onOpen = { onOpenArticle(presentedArticle) },
-                        onSwipeAction = { action -> performSwipeAction(presentedArticle, action) },
-                        onContextAction = { action -> performContextAction(presentedArticle, action) },
-                    ) {
-                        AndroidArticleTimelineRow(
-                            article = presentedArticle,
-                            hasAudio = hasAudio,
-                            isInListeningList = state.mediaActionStates[article.id]?.isInListeningList == true,
-                            preferences = loadedArticlePreferences,
-                            publicationReferenceMillis = publicationReferenceMillis,
-                            feedIconPng = state.feedIconPngByFeedId[article.feedId],
-                            feedIconVariant = feedIconVariant,
-                            availableWidth = availableWidth,
-                            onRequestFeedIcon = store::ensureFeedIcon,
-                        )
-                    }
-                }
-
-                if (state.loadingNextPage) {
-                    item(key = "timeline-loading-more") {
-                        Box(
-                            Modifier.fillMaxWidth().padding(20.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                } else if (errorMessage != null) {
-                    item(key = "timeline-page-error") {
-                        TimelineMessage(
-                            message = errorMessage,
-                            actionLabel = stringResource(R.string.list_retry),
-                            onAction = { actionScope.launch { store.loadNextPage() } },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
         }
     }
 

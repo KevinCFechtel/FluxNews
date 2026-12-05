@@ -106,6 +106,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
     private var imageArticleIDs = Set<Int64>()
     private var prefetchTasks: [Int64: (request: ArticleImageRequest, task: Task<Void, Never>)] = [:]
     private let refreshControl = UIRefreshControl()
+    private var refreshTask: Task<Void, Never>?
     private let statusBarScrim = IOSUIKitTimelineTopScrimView()
     private var statusBarScrimHeight: NSLayoutConstraint!
     private let scrolloverGeometryTracker = IOSUIKitScrolloverGeometryTracker()
@@ -153,6 +154,9 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
             await pendingStructuralApply?.value
             await rowHeightTask?.value
         }
+    }
+    func settleRefreshForTesting() async {
+        await refreshTask?.value
     }
 #endif
 #if DEBUG
@@ -531,7 +535,10 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
         showsRefreshControl = newShowsRefreshControl
         naturalTopContentInset = clampedNaturalTopContentInset
         usesNativeTopEdgeEffect = newUsesNativeTopEdgeEffect
-        tableView.refreshControl = showsRefreshControl ? refreshControl : nil
+        let nextRefreshControl = showsRefreshControl ? refreshControl : nil
+        if tableView.refreshControl !== nextRefreshControl {
+            tableView.refreshControl = nextRefreshControl
+        }
         if naturalTopInsetChanged {
             // The detached portrait capsule should clear the first article only at
             // the natural beginning of the list. contentInset scrolls away with
@@ -769,13 +776,17 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
     }
 
     @objc private func refreshTriggered() {
+        // A second valueChanged must neither start another request nor end the
+        // indicator owned by the first one.
+        guard refreshTask == nil else { return }
         guard showsRefreshControl, let onRefresh else {
             refreshControl.endRefreshing()
             return
         }
-        Task { @MainActor [weak self] in
+        refreshTask = Task { @MainActor [weak self] in
             await onRefresh()
             self?.refreshControl.endRefreshing()
+            self?.refreshTask = nil
         }
     }
 

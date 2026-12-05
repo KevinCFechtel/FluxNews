@@ -3,6 +3,7 @@ package de.circledev.fluxnews.nativeapp
 internal data class AndroidScrolloverPositionSample(
     val firstVisibleIndex: Int,
     val atDatasetEnd: Boolean = false,
+    val atListStart: Boolean = false,
 )
 
 /**
@@ -72,6 +73,9 @@ internal class AndroidScrolloverTracker(
         enabled: Boolean,
     ): List<Long> {
         val currentIndex = sample.firstVisibleIndex.coerceAtLeast(0)
+        // A refresh/overscroll interaction on a short list is simultaneously at
+        // both edges, not a forward arrival that qualifies the remaining tail.
+        val atDatasetEnd = sample.atDatasetEnd && !sample.atListStart
 
         if (!enabled || programmaticScrollActive) {
             if (!scrolling && !programmaticScrollActive) {
@@ -87,13 +91,13 @@ internal class AndroidScrolloverTracker(
             } else {
                 sessionMaxIndex = maxOf(sessionMaxIndex ?: currentIndex, currentIndex)
             }
-            if (sample.atDatasetEnd) sessionReachedDatasetEnd = true
+            if (atDatasetEnd) sessionReachedDatasetEnd = true
             return emptyList()
         }
 
         val start = sessionStartIndex
         val maxReached = sessionMaxIndex
-        val reachedDatasetEnd = sessionReachedDatasetEnd || sample.atDatasetEnd
+        val reachedDatasetEnd = sessionReachedDatasetEnd || atDatasetEnd
         sessionStartIndex = null
         sessionMaxIndex = null
         sessionReachedDatasetEnd = false

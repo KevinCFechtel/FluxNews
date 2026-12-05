@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,11 @@ internal fun androidActionCapsuleScale(fontScale: Float): Float =
     fontScale.coerceIn(1f, ANDROID_ACTION_CAPSULE_MAX_FONT_SCALE)
 
 internal object AndroidSyncPresentationPolicy {
+    fun pullRefreshVisible(state: AndroidSyncCoordinator.State, requestedGeneration: Long?): Boolean =
+        state is AndroidSyncCoordinator.State.Syncing &&
+            state.reason == SyncReason.MANUAL &&
+            state.generation == requestedGeneration
+
     fun successVisible(
         state: AndroidSyncCoordinator.State,
         dismissedGeneration: Long?,
@@ -141,8 +147,6 @@ internal fun NewsRootContent(
         hasNextScope = nextScope != null,
     )
     val syncInProgress = syncState is AndroidSyncCoordinator.State.Syncing
-    val manualSyncInProgress =
-        (syncState as? AndroidSyncCoordinator.State.Syncing)?.reason == SyncReason.MANUAL
     // A successful sync retained by the coordinator must not flash again when
     // orientation changes recreate this composable.
     var dismissedSyncSuccessGeneration by remember {
@@ -150,16 +154,13 @@ internal fun NewsRootContent(
     }
     // The pull indicator belongs to the gesture, not every manual sync
     // (including toolbar actions and background-triggered requests).
-    var pullRefreshRequested by remember { mutableStateOf(false) }
-    var pullRefreshStarted by remember { mutableStateOf(false) }
+    // Bind directly to the accepted run, not to observing a transient Syncing
+    // emission: StateFlow may conflate a fast run straight to its terminal state.
+    var pullRefreshGeneration by rememberSaveable { mutableStateOf<Long?>(null) }
+    val pullRefreshing = AndroidSyncPresentationPolicy.pullRefreshVisible(syncState, pullRefreshGeneration)
     LaunchedEffect(syncState) {
-        if (pullRefreshRequested) {
-            if (syncState is AndroidSyncCoordinator.State.Syncing) {
-                pullRefreshStarted = true
-            } else if (pullRefreshStarted) {
-                pullRefreshRequested = false
-                pullRefreshStarted = false
-            }
+        if (!AndroidSyncPresentationPolicy.pullRefreshVisible(syncState, pullRefreshGeneration)) {
+            pullRefreshGeneration = null
         }
     }
     val syncSuccessVisible = AndroidSyncPresentationPolicy.successVisible(
@@ -431,11 +432,13 @@ internal fun NewsRootContent(
             },
         ) { padding ->
             PullToRefreshBox(
-                isRefreshing = pullRefreshRequested && manualSyncInProgress,
+                isRefreshing = pullRefreshing,
                 onRefresh = {
                     if (!syncInProgress && !markReadRunning) {
-                        pullRefreshRequested = syncCoordinator.requestSync(SyncReason.MANUAL)
-                        pullRefreshStarted = false
+                        if (syncCoordinator.requestSync(SyncReason.MANUAL)) {
+                            pullRefreshGeneration =
+                                (syncCoordinator.state.value as? AndroidSyncCoordinator.State.Syncing)?.generation
+                        }
                     }
                 },
                 modifier = Modifier
