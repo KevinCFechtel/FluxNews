@@ -135,6 +135,14 @@ final class IOSUIKitScrolloverGeometryTracker {
     }
 
     func receive(_ sample: IOSUIKitScrolloverGeometrySample, enabled: Bool) -> IOSUIKitScrolloverGeometryResult {
+        // Pulling below the natural top and springing back is not forward
+        // reading progress. In particular, short lists may also be at the bottom.
+        // Rebaseline on re-entry so the rebound cannot complete their tail.
+        guard sample.effectiveTop >= 0 else {
+            observedVisibleIDs.removeAll(keepingCapacity: true)
+            invalidateGeometry()
+            return .init(direction: nil, batch: .init(articleIDs: []))
+        }
         guard phase.isScrolling else {
             storePrevious(sample)
             wasAtBottom = isAtBottom(sample)

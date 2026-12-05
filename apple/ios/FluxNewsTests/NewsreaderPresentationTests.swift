@@ -4,6 +4,7 @@ import Observation
 import UniformTypeIdentifiers
 import UIKit
 import CoreText
+import SwiftUI
 @testable import FluxNews
 
 final class NewsreaderPresentationTests: XCTestCase {
@@ -2710,6 +2711,135 @@ final class NewsreaderPresentationTests: XCTestCase {
 
     private func timelineStructuralState(_ articles: [ArticleSummary], revision: UInt64) -> IOSUIKitArticleTimelineStructuralState {
         .init(items: articles.map { .init(article: $0, content: ArticleRowContent(article: $0)) }, revision: revision)
+    }
+
+    @MainActor
+    func testNativeRefreshSurvivesEmptyToFilledAndDeduplicatesValueChanged() async throws {
+        let controller = IOSUIKitArticleTimelineController()
+        let bridge = IOSUIKitArticleTimelinePresentationBridge()
+        func update(_ articles: [ArticleSummary], revision: UInt64) {
+            controller.update(
+                structuralState: timelineStructuralState(articles, revision: revision),
+                presentationBridge: bridge,
+                feedIconPresentationBridge: bridge,
+                mode: .compact,
+                previewLines: .standard,
+                iconVariant: .normal,
+                feedIconRequestRevision: 0,
+                scrollResetRevision: 0,
+                markReadOnScrolloverEnabled: true,
+                showsRefreshControl: true,
+                naturalTopContentInset: 76
+            )
+        }
+        update([], revision: 1)
+        let table = controller.tableViewForTesting
+        let refresh = try XCTUnwrap(table.refreshControl)
+        XCTAssertTrue(table.alwaysBounceVertical)
+        var requests = 0
+        var finish: CheckedContinuation<Void, Never>?
+        let started = expectation(description: "Manual refresh started")
+        controller.onRefresh = {
+            requests += 1
+            await withCheckedContinuation { continuation in
+                finish = continuation
+                started.fulfill()
+            }
+        }
+        refresh.beginRefreshing()
+        refresh.sendActions(for: .valueChanged)
+        await fulfillment(of: [started], timeout: 2)
+        refresh.sendActions(for: .valueChanged)
+        update([timelineArticle(id: 1), timelineArticle(id: 2)], revision: 2)
+        XCTAssertTrue(controller.tableViewForTesting === table)
+        XCTAssertTrue(table.refreshControl === refresh)
+        XCTAssertTrue(refresh.isRefreshing)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(table.contentInset.top, 76)
+        finish?.resume()
+        await controller.settleRefreshForTesting()
+        XCTAssertFalse(refresh.isRefreshing)
+
+        // The same native control remains usable after completion.
+        controller.onRefresh = { requests += 1 }
+        refresh.beginRefreshing()
+        refresh.sendActions(for: .valueChanged)
+        await controller.settleRefreshForTesting()
+        XCTAssertEqual(requests, 2)
+        XCTAssertFalse(refresh.isRefreshing)
+    }
+
+    @MainActor
+    func testNativeRefreshEndsWhenManualSyncCannotStartWithoutCore() async throws {
+        let controller = IOSUIKitArticleTimelineController()
+        let bridge = IOSUIKitArticleTimelinePresentationBridge()
+        controller.update(
+            structuralState: timelineStructuralState([], revision: 1),
+            presentationBridge: bridge,
+            feedIconPresentationBridge: bridge,
+            mode: .compact,
+            previewLines: .standard,
+            iconVariant: .normal,
+            feedIconRequestRevision: 0,
+            scrollResetRevision: 0,
+            markReadOnScrolloverEnabled: false,
+            showsRefreshControl: true
+        )
+        let store = NewsreaderStore(defaults: UserDefaults())
+        controller.onRefresh = {
+            await store.syncManually()
+        }
+        let refresh = try XCTUnwrap(controller.tableViewForTesting.refreshControl)
+        refresh.beginRefreshing()
+        refresh.sendActions(for: .valueChanged)
+        await controller.settleRefreshForTesting()
+        XCTAssertFalse(refresh.isRefreshing)
+    }
+
+    @MainActor
+    func testArticleListKeepsRefreshOwnerAndEmptyStatePassesTouchesAcrossAdaptiveSizes() throws {
+        let store = NewsreaderStore(defaults: UserDefaults())
+        func content() -> ArticleListView {
+            ArticleListView(
+                store: store,
+                naturalTopContentInset: 76,
+                onArticleTap: { _ in },
+                onArticleAction: { _, _ in },
+                onArticleMediaAction: { _, _ in }
+            )
+        }
+        func timeline(in parent: UIViewController) -> IOSUIKitArticleTimelineController? {
+            if let result = parent as? IOSUIKitArticleTimelineController { return result }
+            return parent.children.lazy.compactMap { timeline(in: $0) }.first
+        }
+        let host = UIHostingController(rootView: content())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        let owner = try XCTUnwrap(timeline(in: host), "Empty ArticleList must retain UIKit")
+        for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768)] {
+            window.frame.size = size
+            for count in [0, 1, 2, 100, 0] {
+                store.setArticlesForTesting((0..<count).map { timelineArticle(id: Int64($0)) })
+                for syncState: IOSManualSyncState in [.idle, .running, .cancelling] {
+                    store.setManualSyncStateForTesting(syncState)
+                    host.rootView = content()
+                    host.view.setNeedsLayout()
+                    host.view.layoutIfNeeded()
+                    XCTAssertTrue(timeline(in: host) === owner)
+                    let table = owner.tableViewForTesting
+                    XCTAssertNotNil(table.refreshControl)
+                    XCTAssertTrue(table.alwaysBounceVertical)
+                    if count == 0 {
+                        let point = table.convert(CGPoint(x: table.bounds.midX, y: table.bounds.midY), to: host.view)
+                        let hit = host.view.hitTest(point, with: nil)
+                        XCTAssertTrue(hit === table || hit?.isDescendant(of: table) == true, "Empty overlay must pass refresh gestures through")
+                    }
+                }
+            }
+        }
     }
 
     private func timelineArticle(id: Int64, feedID: Int64 = 10, imageURL: String? = nil) -> ArticleSummary {

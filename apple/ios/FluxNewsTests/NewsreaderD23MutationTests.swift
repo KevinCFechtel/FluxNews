@@ -88,6 +88,57 @@ final class NewsreaderD23MutationTests: XCTestCase {
         XCTAssertTrue(result.batch.articleIDs.isEmpty)
     }
 
+    func testUIKitPullAndReboundNeverCompleteShortListOrLongListTail() {
+        for enabled in [false, true] {
+            for count in [0, 1, 2, 4, 100] {
+                let tracker = IOSUIKitScrolloverGeometryTracker()
+                let ids = (0..<count).map(Int64.init)
+                let frames = Dictionary(uniqueKeysWithValues: ids.map {
+                    ($0, CGRect(x: 0, y: CGFloat($0) * 20, width: 320, height: 20))
+                })
+                tracker.updateSnapshot(ids)
+                tracker.setPhase(.interacting)
+                for y: CGFloat in [0, -30, -120, -60, -10, 0] {
+                    if y == -60 { tracker.setPhase(.decelerating) }
+                    let result = tracker.receive(
+                        uikitGeometry(y: y, frames: frames, contentHeight: CGFloat(count) * 20),
+                        enabled: enabled
+                    )
+                    XCTAssertTrue(result.batch.articleIDs.isEmpty, "count=\(count), y=\(y), enabled=\(enabled)")
+                    XCTAssertNil(result.direction, "A rebound must not affect Scrollover/Undo direction")
+                }
+                tracker.setPhase(.idle)
+            }
+        }
+    }
+
+    func testUIKitGenuineForwardScrollStillQualifiesAfterPullRebound() {
+        let tracker = IOSUIKitScrolloverGeometryTracker()
+        let frames: [Int64: CGRect] = [1: .init(x: 0, y: 0, width: 320, height: 20)]
+        tracker.updateSnapshot([1])
+        tracker.setPhase(.interacting)
+        for y: CGFloat in [0, -120, -60, 0] {
+            XCTAssertTrue(tracker.receive(uikitGeometry(y: y, frames: frames), enabled: true).batch.articleIDs.isEmpty)
+        }
+        XCTAssertEqual(tracker.receive(uikitGeometry(y: 20, frames: frames), enabled: true).batch.articleIDs, [1])
+    }
+
+    func testUIKitEmptyToFilledDuringPullDoesNotReadNewRows() {
+        let tracker = IOSUIKitScrolloverGeometryTracker()
+        tracker.updateSnapshot([])
+        tracker.setPhase(.interacting)
+        _ = tracker.receive(uikitGeometry(y: -120, frames: [:], contentHeight: 0), enabled: true)
+        tracker.updateSnapshot([1, 2])
+        let frames: [Int64: CGRect] = [
+            1: .init(x: 0, y: 0, width: 320, height: 20),
+            2: .init(x: 0, y: 20, width: 320, height: 20),
+        ]
+        tracker.setPhase(.decelerating)
+        for y: CGFloat in [-60, -10, 0] {
+            XCTAssertTrue(tracker.receive(uikitGeometry(y: y, frames: frames, contentHeight: 40), enabled: true).batch.articleIDs.isEmpty)
+        }
+    }
+
     func testUIKitForwardBackwardForwardOnlyEmitsTheLegitimateCrossing() {
         let tracker = IOSUIKitScrolloverGeometryTracker()
         let frames: [Int64: CGRect] = [1: .init(x: 0, y: 0, width: 320, height: 20)]

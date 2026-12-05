@@ -10,6 +10,39 @@ import org.junit.Test
 
 class AndroidScrolloverTrackerTest {
     @Test
+    fun pullOnEmptyOrShortListNeverCompletesTail() {
+        for (enabled in listOf(false, true)) {
+            for (count in listOf(0, 1, 2, 4)) {
+                val tracker = AndroidScrolloverTracker()
+                tracker.updateSnapshot((1L..count.toLong()).toList())
+                val atBothEdges = AndroidScrolloverPositionSample(
+                    firstVisibleIndex = 0,
+                    atDatasetEnd = true,
+                    atListStart = true,
+                )
+                repeat(3) {
+                    assertTrue(tracker.observe(atBothEdges, scrolling = true, enabled = enabled).isEmpty())
+                    assertTrue(tracker.observe(atBothEdges, scrolling = false, enabled = enabled).isEmpty())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun emptyToFilledDuringPullDoesNotReadNewRowsAndKeepsLaterForwardProgress() {
+        val tracker = AndroidScrolloverTracker()
+        val atBothEdges = AndroidScrolloverPositionSample(0, atDatasetEnd = true, atListStart = true)
+        tracker.updateSnapshot(emptyList())
+        tracker.observe(atBothEdges, scrolling = true, enabled = true)
+        tracker.updateSnapshot(listOf(1L, 2L))
+        assertTrue(tracker.observe(atBothEdges, scrolling = false, enabled = true).isEmpty())
+
+        tracker.updateSnapshot((1L..100L).toList())
+        tracker.observe(sample(3), scrolling = true, enabled = true)
+        assertEquals(listOf(1L, 2L, 3L), tracker.observe(sample(3), scrolling = false, enabled = true))
+    }
+
+    @Test
     fun firstArticleCommitsAtScrollEnd() {
         val tracker = AndroidScrolloverTracker()
         tracker.updateSnapshot(listOf(1L, 2L, 3L))

@@ -12,6 +12,55 @@ import uniffi.flux_uniffi.SyncReason
 
 class AndroidSyncCoordinatorTest {
     @Test
+    fun pullIndicatorTracksOnlyItsAcceptedRunIncludingAllTerminalOutcomes() {
+        val generation = 7L
+        val syncing = AndroidSyncCoordinator.State.Syncing(generation, SyncReason.MANUAL)
+        assertTrue(AndroidSyncPresentationPolicy.pullRefreshVisible(syncing, generation))
+        assertFalse(AndroidSyncPresentationPolicy.pullRefreshVisible(syncing, null))
+        assertFalse(AndroidSyncPresentationPolicy.pullRefreshVisible(syncing, generation - 1))
+        assertFalse(
+            AndroidSyncPresentationPolicy.pullRefreshVisible(
+                AndroidSyncCoordinator.State.Syncing(generation, SyncReason.APP_START), generation,
+            ),
+        )
+        for (terminal in listOf(
+            AndroidSyncCoordinator.State.Idle,
+            AndroidSyncCoordinator.State.Succeeded(generation, SyncReason.MANUAL),
+            AndroidSyncCoordinator.State.Failed(generation, SyncReason.MANUAL, "Offline"),
+            AndroidSyncCoordinator.State.Cancelled(generation, SyncReason.MANUAL),
+        )) {
+            // Also covers StateFlow conflating a fast run directly to terminal.
+            assertFalse(AndroidSyncPresentationPolicy.pullRefreshVisible(terminal, generation))
+        }
+        assertFalse(
+            AndroidSyncPresentationPolicy.pullRefreshVisible(
+                AndroidSyncCoordinator.State.Syncing(generation + 1, SyncReason.MANUAL), generation,
+            ),
+        )
+    }
+
+    @Test
+    fun repeatedPullRequestsNeitherDuplicateNorCancelTheActiveManualSync() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        var executions = 0
+        val coordinator = coordinator { _, cancellation ->
+            executions++
+            release.await()
+            assertFalse(cancellation.isCancelled())
+        }
+        assertTrue(coordinator.requestSync(SyncReason.MANUAL))
+        val accepted = coordinator.state.value as AndroidSyncCoordinator.State.Syncing
+        repeat(5) {
+            assertFalse(coordinator.requestSync(SyncReason.MANUAL))
+            assertTrue(AndroidSyncPresentationPolicy.pullRefreshVisible(coordinator.state.value, accepted.generation))
+        }
+        release.complete(Unit)
+        awaitTerminal(coordinator)
+        assertEquals(1, executions)
+        assertFalse(AndroidSyncPresentationPolicy.pullRefreshVisible(coordinator.state.value, accepted.generation))
+    }
+
+    @Test
     fun onlyOneForegroundSyncRunsAtATime() = runBlocking {
         val release = CompletableDeferred<Unit>()
         val coordinator = coordinator { _, _ -> release.await() }
