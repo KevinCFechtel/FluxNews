@@ -38,8 +38,6 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -159,7 +157,6 @@ internal fun NewsRootContent(
     // Bind directly to the accepted run, not to observing a transient Syncing
     // emission: StateFlow may conflate a fast run straight to its terminal state.
     var pullRefreshGeneration by rememberSaveable { mutableStateOf<Long?>(null) }
-    val pullRefreshState = rememberPullToRefreshState()
     val pullRefreshing = AndroidSyncPresentationPolicy.pullRefreshVisible(syncState, pullRefreshGeneration)
     LaunchedEffect(syncState) {
         if (!AndroidSyncPresentationPolicy.pullRefreshVisible(syncState, pullRefreshGeneration)) {
@@ -435,7 +432,6 @@ internal fun NewsRootContent(
             },
         ) { padding ->
             PullToRefreshBox(
-                state = pullRefreshState,
                 isRefreshing = pullRefreshing,
                 onRefresh = {
                     if (!syncInProgress && !markReadRunning) {
@@ -444,15 +440,6 @@ internal fun NewsRootContent(
                                 (syncCoordinator.state.value as? AndroidSyncCoordinator.State.Syncing)?.generation
                         }
                     }
-                },
-                indicator = {
-                    PullToRefreshDefaults.Indicator(
-                        state = pullRefreshState,
-                        isRefreshing = pullRefreshing,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = padding.calculateTopPadding()),
-                    )
                 },
                 modifier = Modifier
                     .fillMaxSize()
