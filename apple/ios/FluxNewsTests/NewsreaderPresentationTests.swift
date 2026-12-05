@@ -2733,6 +2733,14 @@ final class NewsreaderPresentationTests: XCTestCase {
             )
         }
         update([], revision: 1)
+        // UIKit ignores beginRefreshing() on an offscreen control. Exercise the
+        // real refresh lifecycle in a displayed, laid-out table instead.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+        await controller.settleForTesting()
         let table = controller.tableViewForTesting
         let refresh = try XCTUnwrap(table.refreshControl)
         XCTAssertTrue(table.alwaysBounceVertical)
@@ -2747,12 +2755,16 @@ final class NewsreaderPresentationTests: XCTestCase {
             }
         }
         refresh.beginRefreshing()
+        XCTAssertTrue(refresh.isRefreshing)
         refresh.sendActions(for: .valueChanged)
         await fulfillment(of: [started], timeout: 2)
         refresh.sendActions(for: .valueChanged)
         update([timelineArticle(id: 1), timelineArticle(id: 2)], revision: 2)
+        await controller.settleForTesting()
+        table.layoutIfNeeded()
         XCTAssertTrue(controller.tableViewForTesting === table)
         XCTAssertTrue(table.refreshControl === refresh)
+        XCTAssertEqual(table.numberOfRows(inSection: 0), 2)
         XCTAssertTrue(refresh.isRefreshing)
         XCTAssertEqual(requests, 1)
         XCTAssertEqual(table.contentInset.top, 76)
@@ -2763,6 +2775,7 @@ final class NewsreaderPresentationTests: XCTestCase {
         // The same native control remains usable after completion.
         controller.onRefresh = { requests += 1 }
         refresh.beginRefreshing()
+        XCTAssertTrue(refresh.isRefreshing)
         refresh.sendActions(for: .valueChanged)
         await controller.settleRefreshForTesting()
         XCTAssertEqual(requests, 2)
@@ -2785,12 +2798,19 @@ final class NewsreaderPresentationTests: XCTestCase {
             markReadOnScrolloverEnabled: false,
             showsRefreshControl: true
         )
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        controller.view.layoutIfNeeded()
+        await controller.settleForTesting()
         let store = NewsreaderStore(defaults: UserDefaults())
         controller.onRefresh = {
             await store.syncManually()
         }
         let refresh = try XCTUnwrap(controller.tableViewForTesting.refreshControl)
         refresh.beginRefreshing()
+        XCTAssertTrue(refresh.isRefreshing)
         refresh.sendActions(for: .valueChanged)
         await controller.settleRefreshForTesting()
         XCTAssertFalse(refresh.isRefreshing)
