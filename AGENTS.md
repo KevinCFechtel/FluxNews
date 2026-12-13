@@ -100,7 +100,9 @@ Agents must:
 
 ## Validation
 
-Run validation appropriate to the changed Rust/native target. Never claim a build, test, migration, or command succeeded unless it was actually executed successfully.
+Use the existing GitHub Actions workflows to build and test the changed Rust or native target. Local source inspection and `git diff --check` are fine. Do not run local builds or tests, start emulators or simulators, or install software or app packages on the developer's machine unless the developer explicitly asks for that action.
+
+Report checks that did not run or that CI does not cover as unverified. Never claim a build, test, migration, or command succeeded unless it was actually executed successfully.
 
 Give extra scrutiny to persistence/schema changes, Miniflux sync/reconciliation, concurrency/background execution, credentials/security/privacy, automatic read-state mutation, notifications, media/download state, UniFFI boundaries, and destructive reset/cleanup behavior.
 
