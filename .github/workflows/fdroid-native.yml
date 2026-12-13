@@ -57,12 +57,20 @@ jobs:
           targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
       - name: Verify pinned Rust compiler
         run: rustc --version | grep -F 'rustc 1.99.1 '
+      - name: Read the Gradle pin from the source checkout
+        id: gradle
+        run: |
+          version="$(sed -nE 's#^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-([0-9]+\.[0-9]+\.[0-9]+)-bin\.zip$#\1#p' android/gradle/wrapper/gradle-wrapper.properties)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           cache-provider: basic
-          gradle-version: "9.9.2"
+          gradle-version: ${{ steps.gradle.outputs.version }}
       - name: Verify pinned Gradle for local F-Droid recipe
-        run: gradle --version | grep -F 'Gradle 9.9.2'
+        env:
+          GRADLE_VERSION: ${{ steps.gradle.outputs.version }}
+        run: gradle --version | grep -Fx "Gradle $GRADLE_VERSION"
       - name: Install fdroidserver in isolated Python environment
         run: |
           python3 -m venv "${RUNNER_TEMP}/fdroid-venv"

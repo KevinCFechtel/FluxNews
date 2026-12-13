@@ -365,7 +365,8 @@ Use the job summary for the Merge Request link, IID and changed FluxNews files.
 The preparation artifact contains the proposed YAML, signatures and snapshot
 identity. The version and source come from the release commit; recipe changes
 come from the reviewed `fdroid/metadata/de.circle_dev.flux_news.yml` template on
-the dispatch commit of `main`. For a maintainer-requested recipe fix, merge it
+the dispatch commit of `main`. The reusable build uses the Gradle wrapper
+version from the source checkout. For a maintainer-requested recipe fix, merge it
 to `main`, then dispatch `update` with the original tag and IID. Include any
 build-field fixes already made on the MR branch in the reviewed template.
 Compatible descriptive metadata edits are retained, and the workflow incorporates

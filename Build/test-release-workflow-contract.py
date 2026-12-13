@@ -273,11 +273,12 @@ gradle_distribution = re.search(
     GRADLE_WRAPPER, re.MULTILINE,
 )
 require(gradle_distribution is not None, "Android wrapper must pin an official stable Gradle distribution")
-gradle_version = gradle_distribution.group(1)
-require(f'gradle-version: "{gradle_version}"' in FDROID,
-        "F-Droid Gradle pin must match the Android wrapper")
-require(f"gradle --version | grep -F 'Gradle {gradle_version}'" in FDROID,
-        "F-Droid version check must match the pinned Gradle version")
+require("android/gradle/wrapper/gradle-wrapper.properties" in FDROID and
+        "gradle-version: ${{ steps.gradle.outputs.version }}" in FDROID,
+        "F-Droid Gradle pin must come from the source checkout's Android wrapper")
+require('gradle --version | grep -Fx "Gradle $GRADLE_VERSION"' in FDROID and
+        "GRADLE_VERSION: ${{ steps.gradle.outputs.version }}" in FDROID,
+        "F-Droid version check must match the source checkout's Gradle version")
 require("git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git" in FDROID,
         "F-Droid must check out sources from FluxNews")
 require('builds[0]["rm"] == ["Archived/Flutter"]' in FDROID,
