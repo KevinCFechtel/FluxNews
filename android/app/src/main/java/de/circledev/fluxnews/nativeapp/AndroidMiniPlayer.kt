@@ -53,8 +53,6 @@ internal fun AndroidArticleListBottomDock(
 ) {
     val playback by coordinator.state.collectAsState()
     val darkMode = isSystemInDarkTheme()
-    val showMiniPlayer = playback.enclosureId != null &&
-        playback.status != AndroidMediaPlaybackPresentationStatus.Stopped
 
     Surface(
         modifier = modifier,
@@ -66,7 +64,7 @@ internal fun AndroidArticleListBottomDock(
         shadowElevation = 8.dp,
     ) {
         Column {
-            if (showMiniPlayer) {
+            if (playback.showsMiniPlayer) {
                 AndroidCompactMiniPlayer(
                     playback = playback,
                     coordinator = coordinator,

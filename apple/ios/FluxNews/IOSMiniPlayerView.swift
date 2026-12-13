@@ -56,9 +56,10 @@ enum IOSCompactPortraitBottomInsetPolicy {
 enum IOSMiniPlayerPresentation {
     static func isVisible(
         loadedEnclosureID: Int64?,
-        status: MediaPlaybackPresentationStatus
+        status: MediaPlaybackPresentationStatus,
+        hasReachedEnd: Bool
     ) -> Bool {
-        loadedEnclosureID != nil && status != .stopped
+        loadedEnclosureID != nil && status != .stopped && !hasReachedEnd
     }
 
     static func elapsedDurationLabel(
@@ -529,7 +530,8 @@ struct IOSArticleListBottomDock<Actions: View>: View {
     private var showsMiniPlayer: Bool {
         IOSMiniPlayerPresentation.isVisible(
             loadedEnclosureID: playbackState.loadedEnclosure?.id,
-            status: playbackState.status
+            status: playbackState.status,
+            hasReachedEnd: playbackState.hasReachedEnd
         )
     }
 

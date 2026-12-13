@@ -342,8 +342,7 @@ internal fun AdaptiveAppShell(
                             onAddCategory = { creationDialog = "category" },
                             sidebarMiniPlayer = {
                                 val playback by mediaPlaybackCoordinator.state.collectAsState()
-                                if (playback.enclosureId != null &&
-                                    playback.status != AndroidMediaPlaybackPresentationStatus.Stopped) {
+                                if (playback.showsMiniPlayer) {
                                     AndroidCompactMiniPlayer(
                                         playback = playback,
                                         coordinator = mediaPlaybackCoordinator,
@@ -477,8 +476,7 @@ private fun TimelineDestination(
                             onAddCategory = onAddCategory,
                             sidebarMiniPlayer = {
                                 val playback by mediaPlaybackCoordinator.state.collectAsState()
-                                if (playback.enclosureId != null &&
-                                    playback.status != AndroidMediaPlaybackPresentationStatus.Stopped) {
+                                if (playback.showsMiniPlayer) {
                                     AndroidCompactMiniPlayer(
                                         playback = playback,
                                         coordinator = mediaPlaybackCoordinator,

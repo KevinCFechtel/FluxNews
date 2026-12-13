@@ -17,6 +17,7 @@ final class IOSMediaPlaybackPresentationState: ObservableObject {
     @Published private(set) var artworkSource: MediaArtworkSource?
     @Published private(set) var chapters: [MediaChapter] = []
     @Published private(set) var status: MediaPlaybackPresentationStatus = .stopped
+    @Published private(set) var hasReachedEnd = false
     @Published private(set) var positionMs: UInt64 = 0
     @Published private(set) var durationMs: UInt64?
     @Published private(set) var playbackSource: IOSMediaPlaybackSource?
@@ -32,6 +33,7 @@ final class IOSMediaPlaybackPresentationState: ObservableObject {
         artworkSource = nil
         chapters = []
         status = .stopped
+        hasReachedEnd = false
         positionMs = 0
         durationMs = nil
         playbackSource = nil
@@ -59,12 +61,17 @@ final class IOSMediaPlaybackPresentationState: ObservableObject {
         self.durationMs = durationMs
         playbackSource = nil
         status = .paused
+        hasReachedEnd = false
         isLoading = false
         isBuffering = false
         errorMessage = nil
     }
 
-    func setStatus(_ status: MediaPlaybackPresentationStatus) { self.status = status }
+    func setStatus(_ status: MediaPlaybackPresentationStatus) {
+        self.status = status
+        if status == .playing, hasReachedEnd { hasReachedEnd = false }
+    }
+    func markReachedEnd() { hasReachedEnd = true }
     func setPosition(_ positionMs: UInt64) { self.positionMs = positionMs }
     func setDuration(_ durationMs: UInt64?) { self.durationMs = durationMs }
     func setPlaybackSource(_ playbackSource: IOSMediaPlaybackSource?) { self.playbackSource = playbackSource }

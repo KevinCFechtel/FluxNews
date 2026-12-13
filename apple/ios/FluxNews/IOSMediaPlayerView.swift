@@ -652,6 +652,7 @@ struct IOSMediaPlayerView: View {
             Button {
                 if !isPreviewingInactiveItem {
                     playbackCoordinator.stop()
+                    onDismiss()
                 }
             } label: {
                 Image(systemName: "stop.circle")

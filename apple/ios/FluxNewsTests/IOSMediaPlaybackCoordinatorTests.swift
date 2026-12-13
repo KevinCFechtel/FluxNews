@@ -620,11 +620,12 @@ final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
     func testNaturalEndReportsCoreCompletionAndRequestsTransferReconciliation() async throws {
         let core = FakeIOSPlaybackCoreAccess(status: .inProgress)
         let engine = FakeIOSPlaybackEngine()
-        let audio = FakeIOSAudioSession()
-        let coordinator = makeCoordinator(
-            core: core,
+        let state = IOSMediaPlaybackPresentationState()
+        let coordinator = IOSMediaPlaybackCoordinator(
+            coreAccess: core,
+            presentationState: state,
             engine: engine,
-            audio: audio
+            audioSession: FakeIOSAudioSession()
         )
         var useChanges = 0
         coordinator.onPlaybackUseChanged = {
@@ -634,12 +635,39 @@ final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
         _ = try await coordinator.prepare(enclosureID: 7)
         engine.currentPositionMs = 120_000
         engine.finish()
+        XCTAssertTrue(state.hasReachedEnd)
         await Task.yield()
         await Task.yield()
 
         XCTAssertEqual(core.completedCalls.count, 1)
         XCTAssertEqual(core.completedCalls.first?.0, 7)
         XCTAssertEqual(useChanges, 2)
+    }
+
+    func testStopAtTrackEndDoesNotRestoreMiniPlayerOrOverwriteCompletion() async throws {
+        let core = FakeIOSPlaybackCoreAccess(status: .inProgress)
+        let engine = FakeIOSPlaybackEngine()
+        let state = IOSMediaPlaybackPresentationState()
+        let coordinator = IOSMediaPlaybackCoordinator(
+            coreAccess: core,
+            presentationState: state,
+            engine: engine,
+            audioSession: FakeIOSAudioSession()
+        )
+        _ = try await coordinator.prepare(enclosureID: 7)
+        engine.finish()
+        coordinator.stop()
+        await Task.yield()
+        await Task.yield()
+
+        XCTAssertEqual(state.status, .stopped)
+        XCTAssertTrue(state.hasReachedEnd)
+        XCTAssertEqual(core.completedCalls.count, 1)
+        XCTAssertTrue(core.checkpoints.isEmpty)
+
+        try await coordinator.restart(enclosureID: 7)
+        XCTAssertFalse(state.hasReachedEnd)
+        XCTAssertEqual(state.status, .playing)
     }
 
     func testDurationObservationIsDeduplicated() async throws {

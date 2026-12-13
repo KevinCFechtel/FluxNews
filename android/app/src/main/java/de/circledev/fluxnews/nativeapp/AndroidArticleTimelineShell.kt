@@ -262,8 +262,7 @@ internal fun NewsRootContent(
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
     val bottomActionsVisible = !isLandscape && !wideActionLayout && !persistentNavigation && !collapsedPersistentNavigation
-    val miniPlayerVisible = playbackState.enclosureId != null &&
-        playbackState.status != AndroidMediaPlaybackPresentationStatus.Stopped
+    val miniPlayerVisible = playbackState.showsMiniPlayer
     val toolbarMiniPlayerEligible = !persistentNavigation && (collapsedPersistentNavigation || isLandscape || wideActionLayout)
     val availableToolbarWidth = LocalConfiguration.current.screenWidthDp.dp -
         (if (persistentNavigation) 320.dp else 0.dp)

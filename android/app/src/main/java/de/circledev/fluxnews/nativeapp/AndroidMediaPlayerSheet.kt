@@ -106,6 +106,10 @@ internal fun AndroidMediaPlayerSheet(
         if (isPreviewingInactiveItem) previewEnclosure.enclosure.id else playback.enclosureId
     val displayedArticleId =
         if (isPreviewingInactiveItem) previewItem?.articleId else playback.articleId
+    val stopAndDismiss = {
+        displayedEnclosureId?.let(coordinator::stop)
+        onDismiss()
+    }
     val displayedTitle =
         if (isPreviewingInactiveItem) previewItem?.title else playback.articleTitle
     val displayedFeedTitle =
@@ -263,6 +267,7 @@ internal fun AndroidMediaPlayerSheet(
                             )
                             AndroidMediaPlayerControls(
                                 coordinator = coordinator,
+                                onStop = stopAndDismiss,
                                 playback = playback,
                                 previewingInactiveItem = isPreviewingInactiveItem,
                                 displayedEnclosureId = displayedEnclosureId,
@@ -326,6 +331,7 @@ internal fun AndroidMediaPlayerSheet(
                             )
                             AndroidMediaPlayerControls(
                                 coordinator = coordinator,
+                                onStop = stopAndDismiss,
                                 playback = playback,
                                 previewingInactiveItem = isPreviewingInactiveItem,
                                 displayedEnclosureId = displayedEnclosureId,
@@ -452,6 +458,7 @@ private fun AndroidMediaPlayerTopBar(
 @Composable
 private fun AndroidMediaPlayerControls(
     coordinator: AndroidMediaPlaybackCoordinator,
+    onStop: () -> Unit,
     playback: AndroidMediaPlaybackState,
     previewingInactiveItem: Boolean,
     displayedEnclosureId: Long?,
@@ -570,7 +577,7 @@ private fun AndroidMediaPlayerControls(
                 }
             },
             onForward = { scope.launch { coordinator.skipForward30Seconds() } },
-            onStop = { scope.launch { coordinator.stop() } },
+            onStop = onStop,
         )
 
         Row(

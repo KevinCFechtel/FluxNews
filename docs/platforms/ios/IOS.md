@@ -1226,8 +1226,9 @@ Action Bar `Now Playing` item. It opens the existing full player rather than
 creating a second player context and reuses the Listening List context, including
 Show Notes whenever the current `ListeningListItem` is available. Its placement
 follows the compact bottom dock/top chrome or iPad sidebar-footer contract above.
-Stop hides this in-app mini-player; Pause retains it for loaded media. System
-Now Playing/remote commands remain separate OS-level surfaces.
+In-app Stop closes the full Player and hides the mini-player. The mini-player
+also disappears at natural track end; Pause retains it for loaded media.
+System Now Playing and remote commands remain separate OS-level surfaces.
 
 ## 5. CarPlay API contract
 

@@ -956,7 +956,8 @@ struct ContentView: View {
     private var miniPlayerIsVisible: Bool {
         IOSMiniPlayerPresentation.isVisible(
             loadedEnclosureID: playbackState.loadedEnclosure?.id,
-            status: playbackState.status
+            status: playbackState.status,
+            hasReachedEnd: playbackState.hasReachedEnd
         )
     }
 

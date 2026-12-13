@@ -729,29 +729,40 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
     }
 
-    func testMiniPlayerVisibilityRequiresLoadedNonStoppedPlayback() {
+    func testMiniPlayerVisibilityRequiresLoadedPlaybackThatHasNotStoppedOrEnded() {
         XCTAssertFalse(
             IOSMiniPlayerPresentation.isVisible(
                 loadedEnclosureID: nil,
-                status: .paused
+                status: .paused,
+                hasReachedEnd: false
             )
         )
         XCTAssertFalse(
             IOSMiniPlayerPresentation.isVisible(
                 loadedEnclosureID: 1,
-                status: .stopped
+                status: .stopped,
+                hasReachedEnd: false
+            )
+        )
+        XCTAssertFalse(
+            IOSMiniPlayerPresentation.isVisible(
+                loadedEnclosureID: 1,
+                status: .paused,
+                hasReachedEnd: true
             )
         )
         XCTAssertTrue(
             IOSMiniPlayerPresentation.isVisible(
                 loadedEnclosureID: 1,
-                status: .paused
+                status: .paused,
+                hasReachedEnd: false
             )
         )
         XCTAssertTrue(
             IOSMiniPlayerPresentation.isVisible(
                 loadedEnclosureID: 1,
-                status: .playing
+                status: .playing,
+                hasReachedEnd: false
             )
         )
     }
