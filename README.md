@@ -1,129 +1,135 @@
 # Flux News & Podcasts
 
-<img src="Archived/Flutter/assets/Flux_News_Starticon_Blue_Mac.png" width="150">
+<img src="metadata/en-US/images/icon.png" width="150" alt="Flux News">
 
-## Native development
+**Your News. Your Podcasts. Your Server.**
 
-FluxNews is the development repository for the shared Rust core and native
-Android, iOS/iPadOS and macOS clients:
+Flux News is a free, open-source, and privacy-first news reader and podcast player for [Miniflux](https://miniflux.app/).
 
-- `core/` — Rust workspace and its single tracked `Cargo.lock`;
-- `android/` — native Kotlin/Jetpack Compose client;
-- `apple/` — native Apple clients and canonical UniFFI packaging;
-- `Build/` — platform version inputs and release tooling;
-- `docs/` and `AGENTS.md` — native documentation, project contracts, and agent instructions.
+Enjoy your favorite articles and podcasts in one app, with native user interfaces, powerful reading tools, offline support, and integrated podcast management.
 
-Initialize the native source dependency with:
-
-```bash
-git submodule update --init --recursive -- vendor/rustls-platform-verifier
-```
-
-See the [documentation index](docs/README.md), [native development notes](NATIVE_DEVELOPMENT.md),
-[native architecture](docs/ARCHITECTURE_DECISIONS.md), and the completed
-[repository migration record](docs/archive/migration/FLUX_TO_FLUXNEWS.md).
-The repository migration is complete; native release and distribution gates are tracked separately in the documentation index.
-
-## Published Flutter application
-
-The download links, screenshots, feature descriptions and limitations below
-describe the published Flutter application. They are retained as product history,
-not as a certification of native feature parity or a new native release.
-Its implementation and separately reviewed local documentation are preserved
-under [Archived/Flutter](Archived/Flutter/README.md). The Flutter SDK is no
-longer an active submodule; its exact revision is documented there.
-
-A privacy-first Newsreader and Podcast player for the Miniflux backend ([https://miniflux.app](https://miniflux.app)). 
-
-Flux News synchronizes seamlessly with the Miniflux API to bring your favorite articles and podcasts to all your devices - including your car.
-
-Enjoy full offline support, intuitive gestures, a true OLED black mode, and a powerful new media engine for an uninterrupted listening experience.
+Available for Android, iOS, iPadOS, and macOS.
 
 ## Download
 
-[<img alt="Get it on F-Droid" height="100" src="./screenshots/fdroid.png">](https://f-droid.org/packages/de.circle_dev.flux_news/)
-
-[<img alt="Get it on Google Play" height="100" src="./screenshots/googleplay.png">](https://play.google.com/store/apps/details?id=de.circle_dev.flux_news)
-
-[<img alt="Get it on Apple App Store" width="250" height="75" src="./screenshots/AppleAppStore.svg">](https://apps.apple.com/us/app/flux-news/id6761262233)
-
-## Getting Started
-
-Flux News requires Miniflux version >= [2.0.29](https://miniflux.app/releases/2.0.29.html).
-
-1. In Miniflux, create an API key in Settings / API Keys.
-2. Open the app, add the server URL and the key you just created.
-3. Save, go back and refresh!
-
-The unread articles should appear in the app.
-
-## Screenshots (published Flutter version)
-### Phone
-<p float="left">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot1.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot2.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot3.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot4.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot5.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot6.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot7.png" width="300">
-<img src="metadata/en-US/images/phoneScreenshots/screenshot8.png" width="300">
-</p>
-
-### Tablet
-<p float="left">
-<img src="metadata/en-US/images/sevenInchScreenshots/screenshot1.png" width="600">
-<img src="metadata/en-US/images/sevenInchScreenshots/screenshot4.png" width="600">
-<img src="metadata/en-US/images/sevenInchScreenshots/screenshot6.png" width="600">
-</p>
-<br/><br/>
+[<img alt="Get it on F-Droid" height="75" src="./screenshots/fdroid.png">](https://f-droid.org/packages/de.circle_dev.flux_news/)
+[<img alt="Get it on Google Play" height="75" src="./screenshots/googleplay.png">](https://play.google.com/store/apps/details?id=de.circle_dev.flux_news)
+[<img alt="Download on the App Store" height="75" src="./screenshots/AppleAppStore.svg">](https://apps.apple.com/us/app/flux-news/id6761262233)
 
 ## Features
 
-### 🗞 News Reading
-* **Full Offline Support:** Read the fetched article text anytime, anywhere.
-* **Intuitive Gesture Control:** Navigate your news with natural swipe gestures. Quickly triage your articles, mark them as read, or save them for later.
-* **Mark as Read on Scroll:** Articles are automatically marked as read when you scroll over them.
-* **OLED-Optimized Design:** Choose between Light, Dark, and a specialized true black mode for OLED screens.
-* **Precision Filtering & Search:** Instantly sort through your content by status, category, or individual feeds. 
-* **Native Experience:** Open articles in their respective installed apps or access comments directly.
-* **Article Management:** Support for truncating articles and sending them to third-party services.
-* **Home Screen Widgets:** Access your articles directly from your device's home screen with the new native widgets.
-* **Background Sync:** The app now can automatically synchronize in the background, keeping your news updated with your Miniflux server.
+### 📰 Your News, Your Way
 
-### 🎙 Podcast Excellence (New!)
-* **Integrated Player:** High-performance playback with variable speed control.
-* **Smart Management:** Automatic download of new episodes and automatic deletion after finishing to save storage.
-* **Advanced Audio Features:** Full chapter recognition for easy navigation and a built-in sleep timer.
-* **Backend Sync:** Your playback progress is synchronized with your Miniflux backend.
-* **Dedicated Downloads View:** Access and manage all your offline audio content in one convenient view.
+- **Offline Reading:** Access your locally stored articles anytime, anywhere.
+- **Flexible Layouts:** Choose between Compact, Visual, and Visual Compact article presentations.
+- **Customizable Gestures:** Configure swipe actions to quickly manage your articles.
+- **Scroll to Read:** Automatically mark articles as read while scrolling, with Undo support on mobile devices.
+- **Integrated Reader:** Enjoy a clean reading experience without the distractions of a website.
+- **Search & Filtering:** Find articles across your Miniflux account and browse feeds, categories, and bookmarks.
+- **Rich Article Information:** View reading times, publisher-provided tags, and audio information.
+- **Smart Article Actions:** Share articles, open comments, and save content to your favorite third-party services.
 
-### 🚗 On the Road (New!)
-* **CarPlay & Android Auto:** A safe, audio-centric interface designed specifically for your vehicle's dashboard.
-* **Seamless Integration:** Access your podcast library and control playback safely while driving using native car controls.
+### 🎧 Your Personal Podcast Library
 
-## Limitations:
+- **Listening List:** Save episodes for later without downloading them.
+- **Stream or Download:** Listen online or enjoy your podcasts offline.
+- **Integrated Player:** Adjustable playback speed, chapter navigation, artwork, Show Notes, and a sleep timer.
+- **Continue Listening:** Resume episodes where you left off, with playback progress synchronized through supported Miniflux servers.
+- **Smart Downloads:** Automatically download episodes from selected feeds or when adding them to your Listening List.
+- **Automatic Cleanup:** Automatically remove completed episodes or downloaded files to save storage.
+- **System Media Controls:** Control playback without opening the app.
 
-* **No User Management:** Please use the Miniflux web interface for managing users.
-* **No Feed or Category Management:** Please use the Miniflux web interface for managing feeds and categories.
+### 🚗 Take Your Podcasts on the Road
 
-## Permissions
-* **Internet:** Required to sync with your Miniflux backend.
-* **Foreground Service:** Essential for stable audio playback and reliable Android Auto / CarPlay integration.
-<br/><br/>
+Enjoy your podcasts with Apple CarPlay and Android Auto on supported setups.
 
-## 🌐 Localization & Translations
+Browse your Listening List, select episodes, and control playback directly from your vehicle's interface.
 
-Flux News aims to be accessible to everyone. If you would like to help translate the app into your language, or improve existing translations, you can easily do so via the Hosted Weblate instance.
+### 📡 Manage Your Feeds
 
-No coding required! You can contribute directly in your browser:
+- Discover and subscribe to new feeds directly within Flux News.
+- Create new categories.
+- Customize individual feed preferences.
+- Configure multiple feeds simultaneously.
+- Enable notifications and automatic podcast downloads for your favorite feeds.
 
-[<img alt="Translation status" width="400" height="200" src="https://hosted.weblate.org/widget/flux-news/open-graph.png">](https://hosted.weblate.org/engage/flux-news/)
+### 🔄 Stay Up to Date
 
-We deeply appreciate every contribution that helps bring Flux News to a wider audience. If your language is not yet listed on Weblate and you would like to start a new translation, please open an issue or let us know!
+- Efficient synchronization with your Miniflux server.
+- Automatic background synchronization.
+- Offline article management.
+- Automatic delivery of pending article changes.
+- System notifications for selected feeds.
+- Individually configurable widgets for quick access to your articles.
+- Encrypted configuration backup and restore.
 
-## Disclaimer
+## Designed for Your Device
 
-This program is free software: you can redistribute it and/or modify it under the terms of the Modified BSD License.
+### Android
 
-This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the Modified BSD License for more details.
+Enjoy a native Material Design experience with adaptive layouts for phones, tablets, and foldables, customizable controls, and a true black background in Dark Mode.
+
+### iOS & iPadOS
+
+Enjoy a native Apple experience with Liquid Glass on supported operating systems, adaptive navigation, customizable gestures, widgets, and integrated system media controls.
+
+### macOS
+
+Access your favorite news and podcasts directly from the macOS menu bar. Stay informed, read articles, and listen to podcasts without interrupting your workflow.
+
+## 🔒 Privacy by Design
+
+Your news. Your podcasts. Your data.
+
+Flux News connects directly to your configured Miniflux server. Images and media may be retrieved directly from their respective content providers.
+
+- No advertisements.
+- No analytics.
+- No built-in tracking.
+- No proprietary synchronization service.
+- Secure local credential storage.
+- Encrypted configuration backups.
+
+Flux News is free and open-source software.
+
+Read the full [Privacy Policy](PRIVACY.md).
+
+## Getting Started
+
+Flux News requires an existing [Miniflux](https://miniflux.app/) server or Miniflux Cloud account.
+
+1. Create an API key in your Miniflux account under Settings.
+2. Open Flux News.
+3. Enter your Miniflux server URL and API key.
+4. Connect your account and start reading or listening.
+
+Some features depend on your Miniflux server version. Podcast playback progress synchronization requires Miniflux 2.2.0 or later.
+
+## Supported Platforms
+
+- Android 10 or later
+- iOS 17 or later
+- iPadOS 17 or later
+- macOS 15 or later
+
+## 🌍 Translations
+
+Help make Flux News accessible to everyone!
+
+You can contribute translations or improve existing ones through Hosted Weblate. No coding experience is required.
+
+[<img alt="Translation status" width="400" src="https://hosted.weblate.org/widget/flux-news/open-graph.png">](https://hosted.weblate.org/engage/flux-news/)
+
+Thank you to everyone who contributes to the project!
+
+## Feedback & Support
+
+Have a feature suggestion or encountered a problem?
+
+Feel free to open an issue on [GitHub](https://github.com/KevinCFechtel/FluxNews/issues).
+
+## License
+
+Flux News is licensed under the [BSD 3-Clause License](LICENSE).
+
+Flux News is an independent application and is not affiliated with the Miniflux project.
