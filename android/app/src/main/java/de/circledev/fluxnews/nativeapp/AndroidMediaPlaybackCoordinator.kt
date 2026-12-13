@@ -317,7 +317,7 @@ internal class AndroidMediaPlaybackCoordinator(
                     } else {
                         AndroidMediaPlaybackPresentationStatus.Paused
                     },
-                    errorMessage = error.localizedMessage ?: "Media playback failed.",
+                    errorMessage = error.localizedMessage ?: applicationContext.getString(R.string.l10n_playback_failed),
                 )
             }
             stopRuntimeJobs()
@@ -942,7 +942,7 @@ internal class AndroidMediaPlaybackCoordinator(
                             } else {
                                 AndroidMediaPlaybackPresentationStatus.Paused
                             },
-                            errorMessage = "Playback completion could not be saved.",
+                            errorMessage = applicationContext.getString(R.string.l10n_playback_save_failed),
                         )
                     } else {
                         state

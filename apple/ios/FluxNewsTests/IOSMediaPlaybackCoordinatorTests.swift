@@ -657,7 +657,10 @@ final class IOSMediaPlaybackCoordinatorTests: XCTestCase {
         _ = try await coordinator.prepare(enclosureID: 7)
         engine.finish()
         coordinator.stop()
-        await Task.yield()
+        let completion = expectation(description: "Reconciled completed playback")
+        coordinator.onPlaybackUseChanged = { completion.fulfill() }
+        await fulfillment(of: [completion], timeout: 1)
+        coordinator.onPlaybackUseChanged = nil
         await Task.yield()
 
         XCTAssertEqual(state.status, .stopped)
