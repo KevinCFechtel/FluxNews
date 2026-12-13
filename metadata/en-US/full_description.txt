@@ -1,35 +1,62 @@
-Flux News: High-Performance Miniflux Client
-Elevate your reading experience. Flux News is a fast, fluid, and deeply integrated newsreader designed specifically for the Miniflux backend. Built to outperform standard web interfaces, it provides a seamless workflow that keeps your content accessible, even when you're offline.
+Your News. Your Podcasts. Your Server.
 
-Master Your Feed with Ease
- •	Offline-Ready: Unlike a browser, Flux News stores your articles locally. Sync your feeds once and read them anywhere, on the plane, in the subway, or in remote areas without an internet connection.
- •	Intuitive Gesture Control: Navigate your news with natural swipe gestures. Quickly triage your articles, mark them as read, or save them for later with a simple flick of your finger.
- •	Effortless "Scroll-to-Read": Experience a friction-free "inbox zero" workflow. Articles are automatically marked as read as you scroll over them, so you never have to manually clear your queue again.
- •	Deep System Integration: Share interesting finds instantly using the System Share Sheet or send articles directly to your configured third-party services.
- •	Direct App Linking: Open articles directly in their respective installed apps for a cohesive experience that feels right at home on your device.
+Flux News is a free and open-source news reader and podcast player for Miniflux. Enjoy your favorite articles and podcasts in a fast, intuitive, and privacy-conscious app designed specifically for Android.
 
-Podcast Excellence
- •	Integrated Player: High-performance playback with variable speed control.
- •	Smart Management: Automatic download of new episodes and automatic deletion after listening to save space.
- •	Advanced Audio Features: Full chapter recognition for easy navigation and a built-in sleep timer.
- •	Backend Sync: Your playback progress is synchronized with Miniflux, so you never lose your spot.
- •	Dedicated Downloads View: Manage all your offline audio content in one place.
+NEWS READING
 
-On the Road
- •	CarPlay: A safe, audio-centric interface for your vehicle's dashboard.
- •	Seamless Integration: Access your downloaded podcasts and control playback safely while driving.
+• Read locally stored articles, even without an internet connection.
+• Choose between Compact, Visual, and Visual Compact article layouts.
+• Customize swipe gestures and article actions.
+• Automatically mark articles as read while scrolling, with Undo support.
+• Read articles in the integrated Reader or open their original websites.
+• Browse your articles, categories, feeds, and bookmarks.
+• Search your entire Miniflux account.
+• View reading times, article tags, and audio information.
+• Share articles or save them to your configured third-party services.
 
-Tailored for Your Device
- •	OLED-Optimized Design: Choose between Light, Dark, and a specialized True Black mode designed specifically to save battery and look stunning on high-end displays.
- •	Precision Filtering & Search: Instantly sort through your content by status (Unread, Read, Starred), category, or individual feeds. Use the powerful search to query your entire Miniflux backend in seconds.
- •	Quick Access to Discussions: Open article comments directly within the app to stay on top of the conversation.
- •	Home Screen Widgets: Access your articles directly from your device's home screen with the new native widgets.
- •	Background Sync: The app now can automatically synchronizes in the background, keeping your news updated with your Miniflux server.
+PODCASTS & LISTENING LIST
 
-Privacy by Design
-Your data belongs to you. Flux News acts as a transparent window to your own server.
- •	Direct Sync: The app communicates directly with your Miniflux API.
- •	No Third-Party Tracking: We do not collect, store, or analyze your reading habits.
- •	No Middlemen: Your credentials and content never pass through any external servers other than your own.
+• Save podcast episodes to your personal Listening List without downloading them.
+• Stream episodes or download them for offline playback.
+• Resume episodes where you left off.
+• Synchronize playback progress with supported Miniflux servers.
+• Enjoy adjustable playback speed, chapter navigation, and a sleep timer.
+• View podcast artwork and integrated Show Notes.
+• Control playback through native Android media controls.
+• Automatically download episodes from selected feeds.
+• Automatically manage completed episodes and downloaded files.
+• Control podcast playback through Android Auto on supported setups.
 
-Please Note: This app requires an existing Miniflux server instance or a Miniflux Cloud account.
+FEED MANAGEMENT
+
+• Discover and subscribe to feeds directly within the app.
+• Create new categories.
+• Customize individual feeds or configure multiple feeds simultaneously.
+• Enable notifications and automatic audio downloads for selected feeds.
+
+DESIGNED FOR ANDROID
+
+• Native Material Design interface.
+• Adaptive layouts for phones, tablets, and foldables.
+• Automatic light and dark appearance with a true black background in Dark Mode.
+• Customizable action bar.
+• Individually configurable home screen widgets.
+• Background synchronization and system notifications.
+
+RELIABLE & PERSONAL
+
+• Efficient synchronization with Miniflux.
+• Offline article management with automatic delivery of pending changes.
+• Configurable article and download retention.
+• Encrypted configuration backup and restore.
+• Integrated support diagnostics.
+
+PRIVACY BY DESIGN
+
+Flux News connects directly to your configured Miniflux server and accesses publishers and media providers as needed to retrieve content. The app contains no built-in advertisements, analytics, or tracking services.
+
+Flux News is free and open-source software.
+
+REQUIREMENTS
+
+An existing Miniflux server or Miniflux Cloud account is required. Some features depend on the capabilities of your Miniflux server.

@@ -1,0 +1,10 @@
+Flux News 3.0 has been rebuilt from the ground up!
+
+• Redesigned native Android interface
+• Improved article list, Reader and swipe gestures
+• New Listening List and podcast player
+• Integrated feed and category management
+• System notifications and improved widgets
+• Improved audio downloads and offline support
+• Redesigned synchronization
+• Major performance and stability improvements
