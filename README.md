@@ -12,9 +12,11 @@ Available for Android, iOS, iPadOS, and macOS.
 
 ## Download
 
-[<img alt="Get it on F-Droid" height="75" src="./screenshots/fdroid.png">](https://f-droid.org/packages/de.circle_dev.flux_news/)
-[<img alt="Get it on Google Play" height="75" src="./screenshots/googleplay.png">](https://play.google.com/store/apps/details?id=de.circle_dev.flux_news)
-[<img alt="Download on the App Store" height="75" src="./screenshots/AppleAppStore.svg">](https://apps.apple.com/us/app/flux-news/id6761262233)
+[<img alt="Get it on F-Droid" height="100" src="./screenshots/fdroid.png">](https://f-droid.org/packages/de.circle_dev.flux_news/)
+
+[<img alt="Get it on Google Play" height="100" src="./screenshots/googleplay.png">](https://play.google.com/store/apps/details?id=de.circle_dev.flux_news)
+
+[<img alt="Get it on Apple App Store" width="250" height="75" src="./screenshots/AppleAppStore.svg">](https://apps.apple.com/us/app/flux-news/id6761262233)
 
 ## Features
 
