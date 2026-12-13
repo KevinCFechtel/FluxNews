@@ -26,9 +26,30 @@ from submission_release import (
 UPSTREAM = "fdroid/fdroiddata"
 TARGET = "master"
 GITLAB = "https://gitlab.com"
+UPSTREAM_URL = f"{GITLAB}/{UPSTREAM}.git"
 METADATA = f"metadata/{APP}.yml"
 ZERO_SHA = "0" * 40
 TEMPLATE = Path(__file__).with_name("metadata") / f"{APP}.yml"
+APP_ID = rb"(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_]*"
+FOREIGN_METADATA = re.compile(
+    rb"metadata/(" + APP_ID + rb""")(?:
+        \.yml
+        | /signatures/[1-9][0-9]*/(?:APKSigningBlock(?:Offset)?|signer-certificate\.der|
+                                   differences\.json|MANIFEST\.MF|[A-Za-z0-9_-]+\.(?:RSA|EC|DSA|SF))
+        | /[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*/(?:
+            (?:full_description|short_description|description|summary|name|title|video)\.txt
+            | changelogs/(?:default|[1-9][0-9]*)\.txt
+            | (?:images/)?(?: (?:featureGraphic|icon|promoGraphic|tvBanner)
+                | (?:phone|sevenInch|tenInch|tv|wear)Screenshots/[A-Za-z0-9_.-]+
+              )\.(?:png|jpg|jpeg)
+        )
+    )""",
+    re.VERBOSE,
+)
+
+
+class UpstreamAdvanced(ValueError):
+    """The upstream ref moved before any fork update could take place."""
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -150,11 +171,13 @@ class GitLab:
 class DataRepo:
     """Operate on Git objects only. Never check out a GitLab branch."""
 
+    upstream_url = UPSTREAM_URL
+
     def __init__(self, root, fork_url):
         self.root = root
         self.fork_url = fork_url
         self.git("clone", "--bare", "--filter=blob:none", "--single-branch", "--branch", TARGET,
-                 f"{GITLAB}/{UPSTREAM}.git", ".")
+                 self.upstream_url, ".")
         self.upstream = self.git("rev-parse", f"refs/heads/{TARGET}").decode().strip()
 
     def git(self, *args, **kwargs):
@@ -173,7 +196,43 @@ class DataRepo:
     def fetch_branch(self, branch, head):
         self.git("fetch", "--no-tags", "--filter=blob:none", self.fork_url, f"refs/heads/{branch}")
         require(self.git("rev-parse", "FETCH_HEAD").decode().strip() == head,
-                "Fork branch changed while it was fetched")
+                 "Fork branch changed while it was fetched")
+
+    def refresh_upstream(self):
+        self.git("fetch", "--no-tags", "--filter=blob:none", self.upstream_url, f"refs/heads/{TARGET}")
+        observed = self.git("rev-parse", "FETCH_HEAD").decode().strip()
+        self.require_upstream_ancestor(self.upstream, observed)
+        self.upstream = observed
+
+    def check_upstream(self):
+        observed = self.remote_sha(self.upstream_url, TARGET)
+        require(observed, "Official upstream branch is missing")
+        if observed != self.upstream:
+            raise UpstreamAdvanced("Official upstream advanced before the push")
+
+    def require_upstream_ancestor(self, base, tip):
+        require(re.fullmatch(SHA_PATTERN, base) and re.fullmatch(SHA_PATTERN, tip),
+                "Invalid upstream commit")
+        # A rewrite (or an unreachable original snapshot) is never safe to reuse.
+        require(base == tip or self.git("merge-base", base, tip).decode().strip() == base,
+                "Official upstream is no longer a descendant of the validated commit")
+
+    def verify_upstream_changes(self, validated):
+        self.require_upstream_ancestor(validated, self.upstream)
+        if validated == self.upstream:
+            return
+        # Compare modes and object identities, not just file contents or names.
+        # Keep deletions/additions separate so a rename out of FluxNews cannot pass.
+        fields = self.git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+                          "--ignore-submodules=none", "-z", validated, self.upstream, "--").split(b"\0")
+        require(fields[-1] == b"" and len(fields) % 2 == 1, "Invalid upstream Git diff")
+        for header, path in zip(fields[0:-1:2], fields[1:-1:2]):
+            entry = re.fullmatch(rb":(000000|100644) (000000|100644) [0-9a-f]{40} [0-9a-f]{40} [ADM]", header)
+            foreign = FOREIGN_METADATA.fullmatch(path)
+            require(
+                entry and foreign and foreign[1].lower() != APP.encode().lower(),
+                f"Relevant or unclassified upstream change: {os.fsdecode(path)!r}; run validation again",
+            )
 
     def blob(self, ref, path):
         entry = self.git("ls-tree", "-z", ref, "--", path)
@@ -224,6 +283,7 @@ class DataRepo:
         # pre-push checks the ref advertised during the push handshake itself.
         with TemporaryDirectory() as directory:
             hooks = Path(directory)
+            upstream_moved = hooks / "upstream-moved"
             hook = hooks / "pre-push"
             hook.write_text(
                 '#!/bin/sh\nset -eu\n'
@@ -231,6 +291,13 @@ class DataRepo:
                 '[ "$remote_ref" = "$EXPECTED_REF" ]\n'
                 '[ "$remote_sha" = "$EXPECTED_HEAD" ]\n'
                 'if read -r extra; then exit 1; fi\n'
+                'upstream="$(unset PUSH_TOKEN GIT_ASKPASS; '
+                '  git -c http.followRedirects=false ls-remote --refs "$UPSTREAM_URL" "$UPSTREAM_REF")"\n'
+                '[ -n "$upstream" ]\n'
+                'if [ "$upstream" != "$(printf \'%s\\t%s\' "$EXPECTED_UPSTREAM" "$UPSTREAM_REF")" ]; then\n'
+                '  : > "$UPSTREAM_MOVED"\n'
+                '  exit 1\n'
+                'fi\n'
             )
             askpass = hooks / "askpass"
             askpass.write_text('#!/bin/sh\nprintf "%s\\n" "$PUSH_TOKEN"\n')
@@ -238,12 +305,23 @@ class DataRepo:
                 script.chmod(0o700)
             ref = f"refs/heads/{branch}"
             push_options = [f"--push-option={option}" for option in options]
-            self.git("-c", f"core.hooksPath={hooks}", "-c", "credential.helper=",
-                     "push", "--porcelain", *push_options, self.fork_url.replace("https://", "https://oauth2@", 1),
-                     f"{commit}:{ref}", env={
-                         **os.environ, "GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0",
-                         "PUSH_TOKEN": token, "EXPECTED_REF": ref, "EXPECTED_HEAD": expected_head or ZERO_SHA,
-                     })
+            try:
+                self.git("-c", f"core.hooksPath={hooks}", "-c", "credential.helper=",
+                         "push", "--porcelain", *push_options, self.fork_url.replace("https://", "https://oauth2@", 1),
+                         f"{commit}:{ref}", env={
+                             **os.environ, "GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0",
+                             "PUSH_TOKEN": token, "EXPECTED_REF": ref, "EXPECTED_HEAD": expected_head or ZERO_SHA,
+                             "UPSTREAM_URL": self.upstream_url, "UPSTREAM_REF": f"refs/heads/{TARGET}",
+                             "EXPECTED_UPSTREAM": self.upstream, "UPSTREAM_MOVED": str(upstream_moved),
+                         })
+            except subprocess.CalledProcessError:
+                if upstream_moved.is_file():
+                    raise UpstreamAdvanced("Official upstream advanced during the push handshake") from None
+                raise
+
+
+def file_digests(files):
+    return {path: hashlib.sha256(content).hexdigest() for path, content in files.items()}
 
 
 def snapshot(repo, lab, release, mode, iid, signatures):
@@ -268,13 +346,13 @@ def snapshot(repo, lab, release, mode, iid, signatures):
     review = repo.review(head, release, signatures) if mr else None
     metadata = extend_metadata(upstream, recipe, desired, release, review=review).encode()
     files = {METADATA: metadata, **signatures}
-    tree = repo.build_tree(files)
     plan = {
         "release": asdict(release), "mode": mode, "iid": iid,
         "upstream": repo.upstream, "head": head,
-        "branch": branch, "mr": mr["iid"] if mr else None, "tree": tree,
+        "branch": branch, "mr": mr["iid"] if mr else None,
+        "fork_project": lab.fork if lab else None, "target_project": lab.upstream if lab else None,
         "first_native": not any(build.get("subdir") == "android" for build in upstream.data["Builds"]),
-        "files": {path: hashlib.sha256(content).hexdigest() for path, content in files.items()},
+        "files": file_digests(files),
     }
     return plan, files
 
@@ -284,7 +362,24 @@ def summary(text):
         stream.write(text + "\n")
 
 
-def publish(repo, lab, plan, release, token):
+def publish(repo, lab, prepared, release, *, mode, iid, signatures, validated_metadata, token):
+    require(prepared["files"] == file_digests({METADATA: validated_metadata, **signatures}),
+            "Submission artifact does not match the validated file digests")
+    for attempt in range(2):
+        repo.verify_upstream_changes(prepared["upstream"])
+        current, files = snapshot(repo, lab, release, mode, iid, signatures)
+        require(current == (prepared | {"upstream": repo.upstream}) and files[METADATA] == validated_metadata,
+                "Release, merge request or submission files changed since validation; run again")
+        try:
+            publish_snapshot(repo, lab, current, files, release, token)
+            return
+        except UpstreamAdvanced:
+            if attempt:
+                raise ValueError("Official upstream advanced again before the push; run again") from None
+            repo.refresh_upstream()
+
+
+def publish_snapshot(repo, lab, plan, files, release, token):
     mode, branch, head, iid = (plan[key] for key in ("mode", "branch", "head", "mr"))
     require(mode in {"submit", "update"} and (mode != "update" or (iid and head)),
             "Update requires an existing open merge request and branch")
@@ -297,9 +392,8 @@ def publish(repo, lab, plan, release, token):
     if not iid:
         require(not head, "Creating a merge request requires a new fork branch")
         lab.verify_unused_branch(branch)
-        require(repo.remote_sha(f"{GITLAB}/{UPSTREAM}.git", TARGET) == plan["upstream"],
-                "Official upstream advanced; start a fresh validation")
-        commit = repo.commit(plan["tree"], None, release)
+        commit = repo.commit(repo.build_tree(files), None, release)
+        repo.check_upstream()
         repo.push(branch, commit, None, token, options=lab.creation_options(release, plan["first_native"]))
         created = lab.find_duplicate(branch, release)
         require(created, f"GitLab has not reported the MR for {branch}; inspect the branch and MR state")
@@ -311,10 +405,9 @@ def publish(repo, lab, plan, release, token):
     else:
         message = "Merge request unchanged"
         if mode == "update":
-            require(repo.remote_sha(f"{GITLAB}/{UPSTREAM}.git", TARGET) == plan["upstream"],
-                    "Official upstream advanced; start a fresh validation")
-            commit = repo.commit(plan["tree"], head, release)
+            commit = repo.commit(repo.build_tree(files), head, release)
             all_changes = repo.changes(head, commit)
+            repo.check_upstream()
             if all_changes or repo.git("merge-base", head, plan["upstream"]).decode().strip() != plan["upstream"]:
                 repo.push(branch, commit, head, token)
                 changed = all_changes & plan["files"].keys()
@@ -354,13 +447,15 @@ def main():
     with TemporaryDirectory() as directory:
         lab = GitLab(os.environ["FDROID_GITLAB_FORK"]) if mode != "validate" else None
         repo = DataRepo(Path(directory), lab.fork_url if lab else None)
-        plan, files = snapshot(repo, lab, release, mode, int(iid) if iid else None, signatures)
+        iid = int(iid) if iid else None
         if args.step == "publish":
-            require(plan == json.loads(plan_path.read_text())
-                    and (args.directory / METADATA).read_bytes() == files[METADATA],
-                    "Release, upstream or merge request changed since validation; run again")
-            publish(repo, lab, plan, release, token)
+            publish(repo, lab, json.loads(plan_path.read_text()), release, mode=mode, iid=iid,
+                    signatures=signatures, validated_metadata=(args.directory / METADATA).read_bytes(), token=token)
         else:
+            plan, files = snapshot(repo, lab, release, mode, iid, signatures)
+            # Validate that the exact file set can be added to the upstream tree
+            # before building; publication makes its own tree on the latest base.
+            repo.build_tree(files)
             (args.directory / METADATA).write_bytes(files[METADATA])
             plan_path.write_text(json.dumps(plan, indent=2) + "\n")
             with open(os.environ["GITHUB_OUTPUT"], "a") as stream:

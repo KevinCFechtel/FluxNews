@@ -369,10 +369,15 @@ the dispatch commit of `main`. The reusable build uses the Gradle wrapper
 version from the source checkout. For a maintainer-requested recipe fix, merge it
 to `main`, then dispatch `update` with the original tag and IID. Include any
 build-field fixes already made on the MR branch in the reviewed template.
-Compatible descriptive metadata edits are retained, and the workflow incorporates
-the latest official upstream snapshot. It aborts on conflicting edits,
-unexpected files, a moved branch or stale upstream; resolve the disagreement
-and dispatch again. An identical update is a no-op. If `submit` stops after
+Compatible descriptive metadata edits are retained. The workflow applies the
+exact validated FluxNews files to the latest official upstream snapshot.
+Changes limited to recognized metadata or signatures of other apps do not
+require a new source build. Changes to FluxNews files, shared F-Droid build
+or publishing configuration, or unclassified paths require fresh validation.
+The release, Merge Request assignment, fork branch head and submitted file
+digests must still match the validated plan. If upstream moves again just
+before the push, the workflow refreshes and rechecks once; continued movement
+or a conflict stops the run. An identical update is a no-op. If `submit` stops after
 the push, inspect the branch and MR state in GitLab. An existing matching
 request is safe to retry; a branch with no matching open request needs manual
 review and is never taken over by the workflow.
@@ -411,7 +416,8 @@ injects the token only into the GitLab write step. It uses tooling from the
 immutable dispatch SHA, reads GitLab objects as data without checking out
 or running MR code, reparses the proposal against fresh upstream and branch
 snapshots, and serializes writes for the app. Updates use a normal fast-forward
-push with an exact remote-head check. The token must be able to push to the
+push with an exact remote-head check. The pre-push hook checks both the fork
+head and the official upstream tip before sending the update. The token must be able to push to the
 configured public fork and create a Merge Request to upstream via GitLab push
 options. Android signing
 credentials remain in `release-testing`. Token operation and GitLab write

@@ -18,7 +18,10 @@ from submission_release import (
     ABIS, APP, DEVELOPER_KEY, FDROID_KEY, Release, inputs, resolve_release,
     verify_badging, verify_checksums, verify_reproducibility, verify_signer,
 )
-from submit_native import DataRepo, GitLab, METADATA, TEMPLATE, UPSTREAM, publish, snapshot
+from submit_native import (
+    DataRepo, GitLab, METADATA, TARGET, TEMPLATE, UPSTREAM, UpstreamAdvanced,
+    publish, publish_snapshot, snapshot,
+)
 
 SHA = "a" * 40
 HEAD = "b" * 40
@@ -30,6 +33,9 @@ RELEASE = Release(f"android/v{VERSION}", VERSION, CODE, SHA, 42, "f" * 64, "e" *
 PATH = f"metadata/{APP}/signatures/{CODE}/APKSigningBlock"
 SIGNATURES = {PATH: b"signature fixture"}
 FORK = "https://gitlab.com/example/fdroiddata.git"
+HISTORIC_SIGNATURE = f"metadata/{APP}/signatures/2026090504/APKSigningBlock"
+OTHER_APP = "metadata/org.example.other.yml"
+OTHER_SIGNATURE = "metadata/org.example.other/signatures/4/APKSigningBlock"
 METADATA_SOURCE = f"""SourceCode: https://example.org/maintainer-source
 RepoType: git
 Repo: https://github.com/KevinCFechtel/FluxNews.git
@@ -280,10 +286,10 @@ class GitLabTests(unittest.TestCase):
         repo = Mock()
         repo.commit.return_value = "d" * 40
         lab.verify_mr.return_value = repo.commit.return_value
-        repo.remote_sha.return_value = BASE
-        plan = dict(branch=BRANCH, upstream=BASE, tree="e" * 40, first_native=True,
+        plan = dict(branch=BRANCH, upstream=BASE, first_native=True,
                     files={METADATA: "hash", PATH: "hash"})
-        publish(repo, lab, plan | dict(mode="submit", mr=None, head=None), RELEASE, "fake")
+        files = {METADATA: b"metadata", **SIGNATURES}
+        publish_snapshot(repo, lab, plan | dict(mode="submit", mr=None, head=None), files, RELEASE, "fake")
         repo.push.assert_called_once_with(BRANCH, repo.commit.return_value, None, "fake",
                                           options=lab.creation_options.return_value)
         lab.creation_options.assert_called_once()
@@ -294,7 +300,7 @@ class GitLabTests(unittest.TestCase):
         lab.verify_mr.return_value = HEAD
         update = plan | dict(mode="update", mr=11, head=HEAD)
         repo.changes.return_value = {METADATA, "metadata/other.yml"}
-        publish(repo, lab, update, RELEASE, "fake")
+        publish_snapshot(repo, lab, update, files, RELEASE, "fake")
         lab.creation_options.assert_not_called()
         repo.push.assert_called_once_with(BRANCH, repo.commit.return_value, HEAD, "fake")
         self.assertIn(METADATA, summary.call_args.args[0])
@@ -303,25 +309,24 @@ class GitLabTests(unittest.TestCase):
         repo.push.reset_mock()
         repo.changes.return_value = set()
         repo.git.return_value = BASE.encode()
-        publish(repo, lab, update, RELEASE, "fake")
+        publish_snapshot(repo, lab, update, files, RELEASE, "fake")
         repo.push.assert_not_called()
         self.assertIn("unchanged", summary.call_args.args[0])
 
-        repo.remote_sha.return_value = SHA
+        repo.check_upstream.side_effect = UpstreamAdvanced("Official upstream advanced before the push")
         with self.assertRaisesRegex(ValueError, "upstream advanced"):
-            publish(repo, lab, update, RELEASE, "fake")
+            publish_snapshot(repo, lab, update, files, RELEASE, "fake")
         repo.push.assert_not_called()
 
-        repo.remote_sha.return_value = HEAD
-        publish(repo, lab, plan | dict(mode="submit", mr=11, head=HEAD), RELEASE, "fake")
+        repo.check_upstream.side_effect = None
+        publish_snapshot(repo, lab, plan | dict(mode="submit", mr=11, head=HEAD), files, RELEASE, "fake")
         repo.push.assert_not_called()
         lab.creation_options.assert_not_called()
 
-        repo.remote_sha.return_value = BASE
         lab.find_duplicate.side_effect = None
         lab.find_duplicate.return_value = None
         with self.assertRaisesRegex(ValueError, "requires a new fork branch"):
-            publish(repo, lab, plan | dict(mode="submit", mr=None, head=HEAD), RELEASE, "fake")
+            publish_snapshot(repo, lab, plan | dict(mode="submit", mr=None, head=HEAD), files, RELEASE, "fake")
         repo.push.assert_not_called()
 
     def test_submit_refuses_existing_branch_without_matching_merge_request(self):
@@ -363,29 +368,206 @@ class GitLabTests(unittest.TestCase):
                 subprocess.run(["git", "init", "--bare", path], check=True, capture_output=True)
             repo = DataRepo.__new__(DataRepo)
             repo.root, repo.fork_url = local, remote.as_uri()
-            historic = f"metadata/{APP}/signatures/2026090504/APKSigningBlock"
+            repo.upstream_url = local.as_uri()
             repo.upstream = repo.git("mktree", input=b"").decode().strip()
-            base_tree = repo.build_tree({METADATA: METADATA_SOURCE.encode(), historic: b"old bytes"})
+            base_tree = repo.build_tree({METADATA: METADATA_SOURCE.encode(), HISTORIC_SIGNATURE: b"old bytes"})
             repo.upstream = repo.git("-c", "user.name=fixture", "-c", "user.email=fixture@example.org",
                                      "commit-tree", base_tree, "-m", "upstream").decode().strip()
+            repo.git("update-ref", f"refs/heads/{TARGET}", repo.upstream)
 
             lab = Mock()
             lab.find_duplicate.return_value = None
-            plan, _ = snapshot(repo, lab, RELEASE, "submit", None, SIGNATURES)
-            initial = repo.commit(plan["tree"], None, RELEASE)
+            _, files = snapshot(repo, lab, RELEASE, "submit", None, SIGNATURES)
+            tree = repo.build_tree(files)
+            initial = repo.commit(tree, None, RELEASE)
             repo.push(BRANCH, initial, None, "fake")
-            self.assertEqual(repo.blob(initial, historic), b"old bytes")
+            self.assertEqual(repo.blob(initial, HISTORIC_SIGNATURE), b"old bytes")
             self.assertEqual(repo.blob(initial, PATH), SIGNATURES[PATH])
             self.assertEqual(repo.review(initial, RELEASE, SIGNATURES)[2]["commit"], SHA)
 
-            later = repo.commit(plan["tree"], initial, RELEASE)
+            later = repo.commit(tree, initial, RELEASE)
             repo.push(BRANCH, later, initial, "fake")
-            racing_update = repo.commit(plan["tree"], later, RELEASE)
+            racing_update = repo.commit(tree, later, RELEASE)
             # later is an ancestor of racing_update, so git would accept this
             # without the exact-head check in the push hook.
             with self.assertRaises(subprocess.CalledProcessError):
                 repo.push(BRANCH, racing_update, initial, "fake")
             self.assertEqual(repo.remote_sha(repo.fork_url, BRANCH), later)
+
+
+class UpstreamTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        local, fork = root / "upstream.git", root / "fork.git"
+        for path in (local, fork):
+            subprocess.run(["git", "init", "--bare", path], check=True, capture_output=True)
+        self.repo = DataRepo.__new__(DataRepo)
+        self.repo.root, self.repo.fork_url, self.repo.upstream_url = local, fork.as_uri(), local.as_uri()
+        self.repo.upstream = self.repo.git("mktree", input=b"").decode().strip()
+        self.advance({METADATA: METADATA_SOURCE.encode(), HISTORIC_SIGNATURE: b"historical",
+                      OTHER_APP: b"Original foreign metadata", "config.yml": b"Official config"})
+        self.repo.refresh_upstream = Mock(wraps=self.repo.refresh_upstream)
+        self.enterContext(patch("submit_native.summary"))
+        actual = GitLab.__new__(GitLab)
+        actual.upstream, actual.fork = 1, 2
+        self.lab = Mock(upstream=actual.upstream, fork=actual.fork)
+        self.lab.verify_mr.side_effect = actual.verify_mr
+        self.lab.creation_options.return_value = ()
+        self.lab.get_mr.side_effect = self.current_mr
+        self.lab.find_duplicate.side_effect = lambda *_: self.current_mr(11)
+
+    def advance(self, files):
+        repo = self.repo
+        pinned = repo.upstream
+        tip = repo.remote_sha(repo.upstream_url, TARGET)
+        if tip:
+            repo.upstream = tip
+        tree = repo.build_tree(files)
+        parents = ("-p", tip) if tip else ()
+        new_tip = repo.git("-c", "user.name=fixture", "-c", "user.email=fixture@example.org",
+                           "commit-tree", tree, *parents, "-m", "upstream edit").decode().strip()
+        repo.git("update-ref", f"refs/heads/{TARGET}", new_tip)
+        repo.upstream = pinned if tip else new_tip
+        return new_tip
+
+    def fork_head(self):
+        return self.repo.remote_sha(self.repo.fork_url, BRANCH)
+
+    def current_mr(self, iid):
+        head = self.fork_head()
+        if head:
+            return {
+                "iid": iid, "state": "opened", "source_project_id": 2, "target_project_id": 1,
+                "source_branch": BRANCH, "target_branch": TARGET, "sha": head,
+                "description": f"<!-- {RELEASE.marker} -->",
+                "web_url": f"https://gitlab.com/{UPSTREAM}/-/merge_requests/{iid}",
+            }
+        return None
+
+    def prepare(self, mode):
+        iid = 11 if mode == "update" else None
+        if iid and not self.fork_head():
+            _, files = snapshot(self.repo, self.lab, RELEASE, "validate", None, SIGNATURES)
+            head = self.repo.commit(self.repo.build_tree(files), None, RELEASE)
+            self.repo.push(BRANCH, head, None, "fake")
+        plan, files = snapshot(self.repo, self.lab, RELEASE, mode, iid, SIGNATURES)
+        return plan, dict(mode=mode, iid=iid, signatures=SIGNATURES,
+                          validated_metadata=files[METADATA], token="fake")
+
+    def test_submit_with_unchanged_upstream(self):
+        plan, args = self.prepare("submit")
+        publish(self.repo, self.lab, plan, RELEASE, **args)
+        self.assertEqual(self.repo.blob(self.fork_head(), METADATA), args["validated_metadata"])
+        self.repo.refresh_upstream.assert_not_called()
+
+    def test_submit_on_newer_upstream_keeps_other_app_changes_and_signatures(self):
+        plan, args = self.prepare("submit")
+        self.advance({OTHER_APP: b"Other app updated"})
+        newer = self.advance({OTHER_SIGNATURE: b"Other signer"})
+        self.repo.refresh_upstream()
+        publish(self.repo, self.lab, plan, RELEASE, **args)
+        head = self.fork_head()
+        self.assertEqual(self.repo.git("rev-parse", f"{head}^").decode().strip(), newer)
+        self.assertEqual(self.repo.blob(head, OTHER_APP), b"Other app updated")
+        self.assertEqual(self.repo.blob(head, OTHER_SIGNATURE), b"Other signer")
+        self.assertEqual(self.repo.blob(head, METADATA), args["validated_metadata"])
+        self.assertEqual(self.repo.blob(head, PATH), SIGNATURES[PATH])
+
+    def test_update_refreshes_once_when_upstream_moves_during_push_and_remains_idempotent(self):
+        plan, args = self.prepare("update")
+        initial = self.fork_head()
+        tip = self.advance({OTHER_APP: b"Another edit"})
+        self.repo.refresh_upstream()
+        self.repo.refresh_upstream.reset_mock()
+        real_push = self.repo.push
+        locale = "metadata/org.example.other/en-US/summary.txt"
+
+        def push_after_upstream_move(*pos, **kwargs):
+            if self.repo.upstream == tip:
+                self.advance({OTHER_SIGNATURE: b"New foreign signature"})
+                self.advance({locale: b"New summary"})
+            real_push(*pos, **kwargs)
+
+        with patch.object(self.repo, "push", side_effect=push_after_upstream_move) as push:
+            publish(self.repo, self.lab, plan, RELEASE, **args)
+            self.assertEqual(push.call_count, 2)
+        self.repo.refresh_upstream.assert_called_once()
+        head = self.fork_head()
+        self.assertEqual(self.repo.git("rev-parse", f"{head}^1", f"{head}^2").decode().splitlines(),
+                         [initial, self.repo.upstream])
+        self.assertEqual(self.repo.blob(head, OTHER_APP), b"Another edit")
+        self.assertEqual(self.repo.blob(head, OTHER_SIGNATURE), b"New foreign signature")
+        self.assertEqual(self.repo.blob(head, locale), b"New summary")
+        self.assertEqual(self.repo.blob(head, HISTORIC_SIGNATURE), b"historical")
+        new_plan, new_args = self.prepare("update")
+        with patch.object(self.repo, "push") as push:
+            publish(self.repo, self.lab, new_plan, RELEASE, **new_args)
+            push.assert_not_called()
+        self.assertEqual(self.fork_head(), head)
+
+    def test_relevant_upstream_changes_block_submit_and_update(self):
+        for mode, changes in (
+            ("submit", {METADATA: METADATA_SOURCE.encode() + b"# New official comment\n"}),
+            ("submit", {OTHER_APP: b"Unrelated edit", PATH: b"Upstream already has this signature"}),
+            ("update", {OTHER_APP: b"Unrelated edit", HISTORIC_SIGNATURE: b"Changed history"}),
+            ("update", {"config.yml": b"Changed policy"}),
+            ("update", {"tools/unknown": b"Unknown global file"}),
+        ):
+            with self.subTest(mode=mode, paths=changes):
+                plan, args = self.prepare(mode)
+                base, head = self.repo.upstream, self.fork_head()
+                self.advance(changes)
+                self.repo.refresh_upstream()
+                with patch.object(self.repo, "push") as push:
+                    with self.assertRaisesRegex(ValueError, "Relevant or unclassified"):
+                        publish(self.repo, self.lab, plan, RELEASE, **args)
+                    push.assert_not_called()
+                self.assertEqual(self.fork_head(), head)
+                self.repo.git("update-ref", f"refs/heads/{TARGET}", base)
+                self.repo.upstream = base
+
+    def test_fork_head_or_assignment_changes_block_update(self):
+        plan, args = self.prepare("update")
+        with patch.object(self.lab, "get_mr", return_value=self.current_mr(11) | {"target_project_id": 3}):
+            with self.assertRaisesRegex(ValueError, "expected fork"):
+                publish(self.repo, self.lab, plan, RELEASE, **args)
+        head = self.fork_head()
+        tree = self.repo.build_tree({METADATA: args["validated_metadata"], **SIGNATURES})
+        moved = self.repo.commit(tree, head, RELEASE)
+        self.repo.push(BRANCH, moved, head, "fake")
+        with patch.object(self.repo, "push") as push:
+            with self.assertRaisesRegex(ValueError, "changed since validation"):
+                publish(self.repo, self.lab, plan, RELEASE, **args)
+            push.assert_not_called()
+
+    def test_changed_release_or_validated_file_digests_block_submit(self):
+        plan, args = self.prepare("submit")
+        with patch.object(self.repo, "push") as push:
+            with self.assertRaisesRegex(ValueError, "changed since validation"):
+                publish(self.repo, self.lab, plan, replace(RELEASE, apk_sha256="b" * 64), **args)
+            for edits in (
+                {"validated_metadata": args["validated_metadata"] + b"\n"},
+                {"signatures": {PATH: b"Different signature"}},
+            ):
+                with self.assertRaisesRegex(ValueError, "validated file digests"):
+                    publish(self.repo, self.lab, plan, RELEASE, **(args | edits))
+            push.assert_not_called()
+
+    def test_continuously_advancing_upstream_is_bounded(self):
+        plan, args = self.prepare("submit")
+        repo = self.repo
+        real_push = repo.push
+        self.advance({OTHER_APP: b"First edit before the remote check"})
+
+        def advance_during_push(*pos, **kwargs):
+            self.advance({OTHER_APP: b"Second edit during the handshake"})
+            real_push(*pos, **kwargs)
+
+        with patch.object(repo, "push", side_effect=advance_during_push):
+            with self.assertRaisesRegex(ValueError, "advanced again"):
+                publish(repo, self.lab, plan, RELEASE, **args)
+        repo.refresh_upstream.assert_called_once()
+        self.assertIsNone(self.fork_head())
 
 
 if __name__ == "__main__":

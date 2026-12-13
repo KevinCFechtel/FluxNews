@@ -51,8 +51,11 @@ Rezeptkorrekturen werden auf `main` geprüft und erneut gegen den
 unveränderlichen Release-Commit gebaut. Die öffentlichen Signaturen müssen
 auf dem Test-APK exakt die bereits veröffentlichte APK reproduzieren.
 Ändert die Korrektur Anwendungscode oder dessen Abhängigkeiten, ist ein
-neuer Release-Kandidat erforderlich. Bei Konflikten oder veraltetem
-Upstream-/Branch-Stand bricht die Automation ab. Details und
+neuer Release-Kandidat erforderlich. Eindeutig fremde App-Metadaten und
+Signaturdateien können ohne erneuten Quellbuild übernommen werden, solange
+die validierten Submission-Dateien exakt gleich bleiben. Änderungen an
+FluxNews, relevanten globalen Vorgaben oder am MR-Branch sowie Konflikte und
+nicht klassifizierbare Änderungen stoppen die Einreichung. Details und
 Wiederholungsverhalten: [Release-Handbuch](RELEASE_DISTRIBUTION.md#f-droid-github-actions).
 
 ## Offen vor einer offiziellen F-Droid-Einreichung
