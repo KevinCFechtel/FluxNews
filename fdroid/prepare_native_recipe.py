@@ -4,21 +4,29 @@ import argparse
 from pathlib import Path
 import re
 
-MARKER = "  # Native Flux 3.0 source-build candidate."
+MARKER = "  # Native Flux source-build candidate."
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+"
+SHA_PATTERN = r"[0-9a-f]{40}"
+
+
 def parse_version_file(path):
+    return parse_versions(path.read_text())
+
+
+def parse_versions(text):
     props = {}
-    for line in path.read_text().splitlines():
+    for line in text.splitlines():
         if not line.strip() or line.startswith("#"): continue
         key, sep, value = line.partition("=")
         if not sep or key not in ("VERSION_NAME", "BUILD_NUMBER") or key in props: raise ValueError("Malformed version file")
         props[key] = value
     name, number = props.get("VERSION_NAME", ""), props.get("BUILD_NUMBER", "")
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", name): raise ValueError("Bad version name")
+    if not re.fullmatch(VERSION_PATTERN, name): raise ValueError("Bad version name")
     if not re.fullmatch(r"[1-9][0-9]*", number) or int(number) > 2100000000: raise ValueError("Bad Android version code")
     return name, int(number)
 
-def prepare(text, name, number, sha):
-    if not re.fullmatch(r"[0-9a-f]{40}", sha): raise ValueError("Source SHA must be exactly 40 lowercase hex characters")
+def native_recipe(text, name, number, sha):
+    if not re.fullmatch(SHA_PATTERN, sha): raise ValueError("Source SHA must be exactly 40 lowercase hex characters")
     if text.count(MARKER) != 1: raise ValueError("Native recipe marker missing or duplicated")
     before, rest = text.split(MARKER, 1)
     native, separator, after = rest.partition("\nAllowedAPKSigningKeys:")
@@ -33,7 +41,13 @@ def prepare(text, name, number, sha):
     for pattern, replacement in updates.items():
         native, count = re.subn(pattern, lambda _: replacement, native)
         if count != 1: raise ValueError("Expected exactly one native field: " + pattern)
-    return before + MARKER + native + separator + after
+    return native
+
+
+def prepare(text, name, number, sha):
+    native = native_recipe(text, name, number, sha)
+    before, rest = text.split(MARKER, 1)
+    return before + MARKER + native + "\nAllowedAPKSigningKeys:" + rest.split("\nAllowedAPKSigningKeys:", 1)[1]
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)

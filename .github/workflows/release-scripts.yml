@@ -47,6 +47,7 @@ jobs:
             .github/workflows/release.yml \
             .github/workflows/android-signing-diagnostic.yml \
             .github/workflows/fdroid-native.yml \
+            .github/workflows/fdroid-submit.yml \
             .github/workflows/release-scripts.yml
       - name: Check shell syntax
         run: |
@@ -65,3 +66,8 @@ jobs:
         run: python3 -m unittest discover -s Build -p test_rustsec_gate.py -v
       - name: Check F-Droid metadata preparation offline
         run: python3 fdroid/test_prepare_native_recipe.py
+      - name: Check native F-Droid submission offline
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid-tests"
+          "$RUNNER_TEMP/fdroid-tests/bin/pip" install 'PyYAML==6.0.3' 'apksigcopier==1.1.1'
+          "$RUNNER_TEMP/fdroid-tests/bin/python" fdroid/test_submit_native.py

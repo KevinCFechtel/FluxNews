@@ -6,6 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text()
 FDROID = (ROOT / ".github/workflows/fdroid-native.yml").read_text()
+SUBMIT = (ROOT / ".github/workflows/fdroid-submit.yml").read_text()
 CANDIDATE = (ROOT / "Build/check-release-candidate.sh").read_text()
 SIGN = (ROOT / "Build/sign-release-apk.sh").read_text()
 CONTRACT_CI = (ROOT / ".github/workflows/release-scripts.yml").read_text()
@@ -287,6 +288,46 @@ require("ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || git
         "F-Droid checkout must honor the candidate SHA")
 require("name: ${{ inputs.artifact_name || 'fdroid-native-recipe-diagnostics' }}" in FDROID,
         "F-Droid artifact must support independent build names")
+
+submission = job_blocks(SUBMIT)
+require(set(submission) == {"prepare", "build", "reproduce", "publish"},
+        "F-Droid submission must isolate preparation, build, comparison and GitLab writes")
+require(re.findall(r"^  (\w+):", SUBMIT.split("permissions:", 1)[0], re.M) == ["workflow_dispatch"],
+        "F-Droid submission must be manual only")
+require("permissions:\n  contents: read" in SUBMIT and "contents: write" not in SUBMIT,
+        "F-Droid submission cannot modify GitHub releases or tags")
+for stage in ("prepare", "publish"):
+    require("github.ref == 'refs/heads/main'" in submission[stage]
+            and "github.repository == 'KevinCFechtel/FluxNews'" in submission[stage],
+            f"{stage} must guard the repository and main")
+for stage in ("prepare", "build", "reproduce"):
+    require("environment:" not in submission[stage] and "secrets." not in submission[stage],
+            f"{stage} must not use a privileged environment or secret")
+writer = submission["publish"]
+require("needs: reproduce" in writer and "environment: fdroid-submit" in writer,
+        "GitLab writes require successful reproduction and environment approval")
+require("inputs.mode == 'submit' || inputs.mode == 'update'" in writer,
+        "validate must not enter the protected environment")
+require("cancel-in-progress: false" in writer and "group: fdroiddata-fluxnews-write" in writer,
+        "GitLab write operations must share a concurrency group")
+writer_steps = step_blocks(writer)
+require("FDROID_GITLAB_TOKEN: ${{ secrets.FDROID_GITLAB_TOKEN }}" in writer_steps[-1]
+        and "fdroid/submit_native.py publish" in writer_steps[-1]
+        and SUBMIT.count("secrets.") == 1,
+        "the GitLab secret must be injected only into the GitLab write step")
+require("ref: \"${{ github.sha }}\"" in writer and "fdroid-submission-build" not in writer,
+        "the privileged job must use dispatch-time main tools and only the validated submission plan")
+require("uses: ./.github/workflows/fdroid-native.yml" in submission["build"]
+        and "source_sha: ${{ needs.prepare.outputs.sha }}" in submission["build"]
+        and "submission_plan: true" in submission["build"],
+        "submission must reuse the source build with the release SHA and reviewed recipe")
+require("needs: [prepare, build]" in submission["reproduce"]
+        and "fdroid/submit_native.py compare" in submission["reproduce"]
+        and "fdroid-submission-plan" in submission["reproduce"]
+        and "fdroid-submission-build" in submission["reproduce"],
+        "compare must gate publication using the original plan and the source-built APK")
+require("fdroid-submit.yml" in CONTRACT_CI and "test_submit_native.py" in CONTRACT_CI,
+        "contract CI must lint and exercise the submission")
 
 require("[0-9a-f]{40}" in CANDIDATE, "candidate checker must require a full SHA")
 require("git merge-base --is-ancestor" in CANDIDATE, "candidate SHA must be reachable from main")
