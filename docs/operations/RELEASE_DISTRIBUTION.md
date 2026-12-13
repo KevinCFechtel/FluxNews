@@ -212,9 +212,10 @@ by [the dependency/security policy](DEPENDENCY_MAINTENANCE.md#github-actions-sup
 5. Official F-Droid infrastructure has its own acceptance/build cycle. A
    successful local or GitHub Actions recipe build is required before GitHub
    publication but does **not** guarantee a successful official F-Droid build.
-   Track an external failure explicitly; do not silently change the already
-   published tag or its source. Resolve it with a newly tested candidate
-   (normally the next patch release), preserving traceability.
+    Track an external failure explicitly. A recipe-only fix can update the
+    existing Merge Request after reproducing the published APK again. A fix to
+    the application or its dependencies requires a newly tested release candidate
+    (normally the next patch release).
 
 **When a candidate fails**
 
@@ -345,30 +346,49 @@ Requirements:
 
 ### F-Droid GitHub Actions
 
-The dedicated build/verify workflow is implemented as
-`.github/workflows/fdroid-native.yml` and is reused by the scoped release
-workflow.
+`.github/workflows/fdroid-native.yml` remains the blocking **pre-release**
+source-build check reused by `.github/workflows/release.yml`. The release
+workflow alone builds, signs and publishes the GitHub distribution APK.
 
-The responsibilities remain deliberately separated:
+After publication, dispatch `.github/workflows/fdroid-submit.yml` on **`main`**
+in `KevinCFechtel/FluxNews`. Set `release_tag` to the immutable published
+`android/vX.Y.Z` or combined `vX.Y.Z` release with an Android APK. Check the
+[open gates](FDROID_OPEN_GATES.md) before approving the first submission.
 
-- **build/verify:** implemented reproducible native F-Droid artifact + metadata
-  validation;
-- **publish/submit:** still requires a separate, explicitly authorized official
-  F-Droid submission after all gates succeed.
+| Mode | Operation |
+| --- | --- |
+| `validate` | Reads the official `fdroiddata` metadata, verifies the published APK, and prepares the YAML and public signatures. Runs lint, the blocking source scan, source build and signature replay. All jobs are secret-free with respect to GitLab. |
+| `submit` | Runs the same checks, then requests `fdroid-submit` approval. Pushes a release-specific branch to `FDROID_GITLAB_FORK` and opens a Merge Request to `fdroid/fdroiddata:master`. An existing matching open request is reported without a second request or a branch update. |
+| `update` | Set `merge_request_iid` to the number from the **official** Merge Request URL. The workflow validates its release, fork, branch, open state and file changes; it adds a commit to the existing branch after the same checks and approval. The discussion and reviews stay on that request. |
 
-Do not make every push to `main` publish an F-Droid release. The
-F-Droid recipe/source-build job is a **required, blocking pre-release gate**
-for GitHub publication, not a best-effort post-release check. Its workflow must
-allow explicit candidate-SHA validation *before* the final tag exists.
+Use the job summary for the Merge Request link, IID and changed FluxNews files.
+The preparation artifact contains the proposed YAML, signatures and snapshot
+identity. The version and source come from the release commit; recipe changes
+come from the reviewed `fdroid/metadata/de.circle_dev.flux_news.yml` template on
+the dispatch commit of `main`. The reusable build uses the Gradle wrapper
+version from the source checkout. For a maintainer-requested recipe fix, merge it
+to `main`, then dispatch `update` with the original tag and IID. Include any
+build-field fixes already made on the MR branch in the reviewed template.
+Compatible descriptive metadata edits are retained. The workflow applies the
+exact validated FluxNews files to the latest official upstream snapshot.
+Changes limited to recognized metadata or signatures of other apps do not
+require a new source build. Changes to FluxNews files, shared F-Droid build
+or publishing configuration, or unclassified paths require fresh validation.
+The release, Merge Request assignment, fork branch head and submitted file
+digests must still match the validated plan. If upstream moves again just
+before the push, the workflow refreshes and rechecks once; continued movement
+or a conflict stops the run. An identical update is a no-op. If `submit` stops after
+the push, inspect the branch and MR state in GitLab. An existing matching
+request is safe to retry; a branch with no matching open request needs manual
+review and is never taken over by the workflow.
 
-Prefer `workflow_dispatch` and/or deliberate release-candidate triggering
-with explicit version inputs, a fixed commit SHA and a reusable build/verify
-job. Publishing/submitting the F-Droid recipe is a separate explicit action
-**after** promotion of the previously validated SHA. No GitHub Release or tag
-may be created first and then retroactively "validated".
-
-The Action must call repository scripts. It must not contain a second independent
-implementation of signing, versioning or packaging logic in YAML.
+The [F-Droid dual-publication method](https://f-droid.org/en/docs/Reproducible_Builds/#publish-both-upstream-developer-signed-and-f-droid-signed-apks)
+uses `fdroid signatures` on the verified published APK, plus a public signer
+certificate for the v2/v3-only form. The proposal keeps both historical signing
+key fingerprints, recipes and signatures. The rebuilt APK is test evidence:
+replaying those exact public signatures must reproduce the published bytes. If
+the application or its dependencies need to change, prepare a new candidate via
+the release workflow. The original source SHA, tag and APK stay immutable.
 
 ### F-Droid GitLab token location and protection
 
@@ -391,19 +411,17 @@ The `fdroid-submit` environment is configured to:
 - allow self-review for the solo-owner release process;
 - disallow administrator bypass.
 
-A future native submission job must declare `environment: fdroid-submit` and
-explicitly inject the token only into the GitLab push/Merge Request submission
-step. The F-Droid build/scanner jobs do not need this token; the submission job
-does not need the Android signing secrets.
-
-**Implementation boundary:** the protected environment and secret are configured,
-but the native GitLab submission workflow is not yet implemented. The archived
-Flutter submission workflow is historical evidence, not an active entry point.
-Environment setup does not create a Merge Request or close any remaining
-[F-Droid publication gate](FDROID_OPEN_GATES.md). Submission remains a separate,
-explicitly authorized operation after release acceptance. Secret presence and
-environment protection were checked through GitHub metadata; token validity and
-GitLab permission scope have not been tested.
+The `publish` job uses `environment: fdroid-submit` for both write modes and
+injects the token only into the GitLab write step. It uses tooling from the
+immutable dispatch SHA, reads GitLab objects as data without checking out
+or running MR code, reparses the proposal against fresh upstream and branch
+snapshots, and serializes writes for the app. Updates use a normal fast-forward
+push with an exact remote-head check. The pre-push hook checks both the fork
+head and the official upstream tip before sending the update. The token must be able to push to the
+configured public fork and create a Merge Request to upstream via GitLab push
+options. Android signing
+credentials remain in `release-testing`. Token operation and GitLab write
+permissions are unverified until an authorized submission.
 
 ## 6. iOS — App Store Connect / Transporter
 

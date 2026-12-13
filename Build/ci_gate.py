@@ -35,6 +35,7 @@ FDROID_BUILD_FILES = {
     "core/Cargo.lock",
     "core/Cargo.toml",
     ".github/workflows/fdroid-native.yml",
+    "fdroid/prepare_native_recipe.py",
 }
 
 
@@ -78,7 +79,7 @@ def select_jobs(paths: list[str]) -> dict[str, bool]:
             (path.endswith("/Cargo.toml") or path.endswith("/build.rs"))
         )
         result["fdroid"] |= (
-            path.startswith("fdroid/")
+            path.startswith("fdroid/metadata/")
             or path.startswith("android/Build/")
             or path.startswith("android/gradle/")
             or path.startswith("android/rustls-platform-verifier/")

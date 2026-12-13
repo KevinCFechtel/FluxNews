@@ -1,0 +1,116 @@
+name: Submit native FluxNews to F-Droid
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published immutable Android release (android/vX.Y.Z or vX.Y.Z)
+        type: string
+        required: true
+      mode:
+        type: choice
+        options: [validate, submit, update]
+        default: validate
+        required: true
+      merge_request_iid:
+        description: Official fdroiddata merge request IID (update only)
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  SUBMISSION_MODE: ${{ inputs.mode }}
+  MR_IID: ${{ inputs.merge_request_iid }}
+  FDROID_GITLAB_FORK: ${{ vars.FDROID_GITLAB_FORK }}
+
+jobs:
+  prepare:
+    if: github.repository == 'KevinCFechtel/FluxNews' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      code: ${{ steps.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ github.sha }}", fetch-depth: 0, persist-credentials: false}
+      - name: Check dispatch inputs
+        run: |
+          python3 -c 'import os, sys; sys.path.insert(0, "fdroid"); from submission_release import inputs; inputs(*(os.environ[k] for k in ("RELEASE_TAG", "SUBMISSION_MODE", "MR_IID")))'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with: {packages: "build-tools;37.0.0"}
+      - name: Install pinned F-Droid tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'fdroidserver==2.4.5' 'PyYAML==6.0.3'
+          echo "$RUNNER_TEMP/fdroid/bin" >> "$GITHUB_PATH"
+      - name: Verify the published APK and prepare the submission
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python fdroid/submit_native.py prepare "$RUNNER_TEMP/submission"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fdroid-submission-plan
+          path: |
+            ${{ runner.temp }}/submission/plan.json
+            ${{ runner.temp }}/submission/metadata/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/fdroid-native.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.sha }}
+      artifact_name: fdroid-submission-build
+      submission_plan: true
+
+  reproduce:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: fdroid-submission-plan, path: "${{ runner.temp }}/submission"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: fdroid-submission-build, path: "${{ runner.temp }}/build"}
+      - name: Compare the source build with the immutable APK
+        env:
+          VERSION_CODE: ${{ needs.prepare.outputs.code }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'apksigcopier==1.1.1' 'PyYAML==6.0.3'
+          "$RUNNER_TEMP/fdroid/bin/python" fdroid/submit_native.py compare "$RUNNER_TEMP/submission" \
+            --unsigned "$RUNNER_TEMP/build/tmp/de.circle_dev.flux_news_${VERSION_CODE}.apk"
+
+  publish:
+    needs: reproduce
+    if: github.repository == 'KevinCFechtel/FluxNews' && github.ref == 'refs/heads/main' && (inputs.mode == 'submit' || inputs.mode == 'update')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: fdroid-submit
+    concurrency:
+      group: fdroiddata-fluxnews-write
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: fdroid-submission-plan, path: "${{ runner.temp }}/submission"}
+      - name: Install pinned metadata parser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'PyYAML==6.0.3'
+      - name: Recheck the approved snapshot and write to GitLab
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FDROID_GITLAB_TOKEN: ${{ secrets.FDROID_GITLAB_TOKEN }}
+        run: |
+          "$RUNNER_TEMP/fdroid/bin/python" fdroid/submit_native.py publish "$RUNNER_TEMP/submission"

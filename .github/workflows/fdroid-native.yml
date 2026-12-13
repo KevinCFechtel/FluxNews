@@ -11,6 +11,10 @@ on:
         required: false
         type: string
         default: fdroid-native-recipe-diagnostics
+      submission_plan:
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: fdroid-native-${{ github.workflow }}-${{ inputs.artifact_name || 'fdroid-native-recipe-diagnostics' }}-${{ github.event.pull_request.number || github.ref }}
@@ -53,29 +57,50 @@ jobs:
           targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
       - name: Verify pinned Rust compiler
         run: rustc --version | grep -F 'rustc 1.99.1 '
+      - name: Read the Gradle pin from the source checkout
+        id: gradle
+        run: |
+          version="$(sed -nE 's#^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-([0-9]+\.[0-9]+\.[0-9]+)-bin\.zip$#\1#p' android/gradle/wrapper/gradle-wrapper.properties)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           cache-provider: basic
-          gradle-version: "9.9.2"
+          gradle-version: ${{ steps.gradle.outputs.version }}
       - name: Verify pinned Gradle for local F-Droid recipe
-        run: gradle --version | grep -F 'Gradle 9.9.2'
+        env:
+          GRADLE_VERSION: ${{ steps.gradle.outputs.version }}
+        run: gradle --version | grep -Fx "Gradle $GRADLE_VERSION"
       - name: Install fdroidserver in isolated Python environment
         run: |
           python3 -m venv "${RUNNER_TEMP}/fdroid-venv"
           "${RUNNER_TEMP}/fdroid-venv/bin/pip" install --upgrade pip
           "${RUNNER_TEMP}/fdroid-venv/bin/pip" install "fdroidserver==2.4.5"
           echo "${RUNNER_TEMP}/fdroid-venv/bin" >> "${GITHUB_PATH}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.submission_plan
+        with:
+          name: fdroid-submission-plan
+          path: ${{ runner.temp }}/submission
       - name: Prepare isolated F-Droid metadata workspace
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+          SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
           set -euo pipefail
-          source_sha="${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}"
-          python3 fdroid/test_prepare_native_recipe.py
-          python3 fdroid/prepare_native_recipe.py --source-sha "${source_sha}" --output fdroid-ci/metadata/de.circle_dev.flux_news.yml
-          echo "FDROID_SOURCE_SHA=${source_sha}" >> "${GITHUB_ENV}"
-          echo "F-Droid source commit: ${source_sha}"
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          if [[ "$SUBMISSION_PLAN" == true ]]; then
+            mkdir fdroid-ci
+            cp -R "$RUNNER_TEMP/submission/metadata" fdroid-ci/
+          else
+            python3 fdroid/test_prepare_native_recipe.py
+            python3 fdroid/prepare_native_recipe.py --source-sha "$SOURCE_SHA" --output fdroid-ci/metadata/de.circle_dev.flux_news.yml
+          fi
+          echo "FDROID_SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          echo "F-Droid source commit: $SOURCE_SHA"
           # fdroidserver 2.4.5 reads SOURCE_DATE_EPOCH before it checks out sources.
           git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git fdroid-ci/build/de.circle_dev.flux_news
-          git -C fdroid-ci/build/de.circle_dev.flux_news checkout --detach "${source_sha}"
+          git -C fdroid-ci/build/de.circle_dev.flux_news checkout --detach "$SOURCE_SHA"
           git -C fdroid-ci/build/de.circle_dev.flux_news log -1 --format=%ct | grep -Eq '^[0-9]+$'
           printf "sdk_path: '%s'\n" "${ANDROID_HOME}" > fdroid-ci/config.yml
           printf "gradle: '%s'\n" "$(command -v gradle)" >> fdroid-ci/config.yml
@@ -87,9 +112,12 @@ jobs:
           YAML
       - name: Validate F-Droid YAML and native build selection
         working-directory: fdroid-ci
+        env:
+          SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
           python3 - <<'PY'
           import yaml
+          import os
           from pathlib import Path
           data = yaml.safe_load(Path("metadata/de.circle_dev.flux_news.yml").read_text())
           version_file = Path("../Build/versions/android.properties")
@@ -100,9 +128,14 @@ jobs:
           # Committed Android version is authoritative; historical metadata is immutable.
           assert builds[0]["versionCode"] == int(versions["BUILD_NUMBER"]), "Android versionCode and F-Droid recipe differ"
           assert builds[0]["versionName"] == versions["VERSION_NAME"], "Android versionName and F-Droid recipe differ"
-          assert builds[0]["commit"] == __import__("os").environ["FDROID_SOURCE_SHA"]
+          assert builds[0]["commit"] == os.environ["FDROID_SOURCE_SHA"]
           assert "scanignore" not in builds[0], "Native recipe must not suppress scanner findings"
-          assert builds[0]["rm"] == ["Archived/Flutter"], "Only the archived Flutter tree is excluded from the native build"
+          if os.environ["SUBMISSION_PLAN"] == "true":
+              assert "scandelete" not in builds[0], "Native recipe must not suppress scanner findings"
+              assert data["CurrentVersionCode"] == int(versions["BUILD_NUMBER"])
+              assert data["CurrentVersion"] == versions["VERSION_NAME"]
+          else:
+              assert builds[0]["rm"] == ["Archived/Flutter"], "Only the archived Flutter tree is excluded from the native build"
           assert data["Repo"] == "https://github.com/KevinCFechtel/FluxNews.git"
           app_gradle = Path("../android/app/build.gradle.kts").read_text()
           assert 'implementation(project(":rustls-platform-verifier"))' in app_gradle

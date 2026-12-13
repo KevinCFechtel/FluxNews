@@ -74,6 +74,11 @@ class CISelectionTests(unittest.TestCase):
             selected("fdroid/prepare_native_recipe.py"), {"fdroid", "contracts"}
         )
 
+    def test_fdroid_submission_only_needs_contracts(self):
+        for path in ("fdroid/submit_native.py", "fdroid/submission_metadata.py",
+                     "fdroid/submission_release.py", ".github/workflows/fdroid-submit.yml"):
+            self.assertEqual(selected(path), {"contracts"})
+
     def test_fdroid_recipe_yaml(self):
         self.assertEqual(
             selected("fdroid/metadata/de.circle_dev.flux_news.yml"), {"fdroid"}

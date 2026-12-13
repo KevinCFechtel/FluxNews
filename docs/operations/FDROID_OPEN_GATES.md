@@ -1,9 +1,8 @@
 # F-Droid: Status und verbindliche offene Abnahmen
 
-> Stand: 20. Oktober 2026. **Vorbereitung ist mergefähig; Veröffentlichung
-> ist gesperrt.** Diese Liste ist die einzige operative Restpunkt-Übersicht
-> für die erste native F-Droid-Veröffentlichung. Der Merge von PR #66 erzeugt
-> weder eine Veröffentlichung noch eine F-Droid-Einreichung.
+> Diese Liste ist die operative Restpunkt-Übersicht für die erste native
+> F-Droid-Veröffentlichung. Die Submission-Automatisierung ist implementiert;
+> offizielle Einreichung und Veröffentlichung stehen weiterhin aus.
 
 ## Bereits technisch nachgewiesen
 
@@ -36,8 +35,28 @@
   Die Gradle-Wrapper-JARs des Hauptprojekts und des Submoduls wurden dabei
   regelkonform automatisch aus der Scan-Arbeitskopie entfernt. Das
   veröffentlichte Cargo-Hilfspaket enthält selbst keine AAR- oder JAR-Datei.
-- **Keine** aktive Veröffentlichung/automatische F-Droid-Einreichung;
-  der F-Droid-Workflow bleibt ein lokaler/CI-Feasibility-Test.
+
+## Einreichung vorbereiten und Review bearbeiten
+
+Nach erfolgreicher GitHub-Veröffentlichung in FluxNews
+[`fdroid-submit.yml`](../../.github/workflows/fdroid-submit.yml) auf `main`
+mit dem unveränderlichen `release_tag` ausführen. `validate` prüft und erzeugt
+die vorgeschlagenen Dateien ohne GitLab-Secret und ohne Schreibzugriff.
+Nach Freigabe der offenen Abnahmen erstellt `submit` einen neuen Merge
+Request; `update` übernimmt Rezeptkorrekturen mit demselben Tag und der
+offiziellen `merge_request_iid`. Beide Schreibmodi benötigen die manuelle
+Freigabe im Environment `fdroid-submit`.
+
+Rezeptkorrekturen werden auf `main` geprüft und erneut gegen den
+unveränderlichen Release-Commit gebaut. Die öffentlichen Signaturen müssen
+auf dem Test-APK exakt die bereits veröffentlichte APK reproduzieren.
+Ändert die Korrektur Anwendungscode oder dessen Abhängigkeiten, ist ein
+neuer Release-Kandidat erforderlich. Eindeutig fremde App-Metadaten und
+Signaturdateien können ohne erneuten Quellbuild übernommen werden, solange
+die validierten Submission-Dateien exakt gleich bleiben. Änderungen an
+FluxNews, relevanten globalen Vorgaben oder am MR-Branch sowie Konflikte und
+nicht klassifizierbare Änderungen stoppen die Einreichung. Details und
+Wiederholungsverhalten: [Release-Handbuch](RELEASE_DISTRIBUTION.md#f-droid-github-actions).
 
 ## Offen vor einer offiziellen F-Droid-Einreichung
 
@@ -47,7 +66,7 @@
 | FD-03 – Reproduzierbarkeit | **Für den Flux-Kandidaten 3.0.0 / SHA `75022c00` technisch nachgewiesen:** zwei unabhängige Builds derselben SHA und erfolgreicher APK-Bytevergleich im Release-Workflow [#39410044142](https://github.com/KevinCFechtel/Flux/actions/runs/39410044142). | Für spätere FluxNews-/offizielle F-Droid-Kandidaten erneut an deren exakter Release-SHA prüfen; offizieller F-Droid-Build und historische Update-Signaturen sind dadurch nicht abgenommen |
 | FD-04 – Signatur & Upgrade | Bestehende Flutter-F-Droid-Installationen beider überlieferten Signaturpfade identifizieren; native Upgrade-Pfade auf Geräten prüfen. | Update mit gleicher Package-ID, monotonem `versionCode`, passendem Signaturschlüssel und erhaltenen Nutzerdaten für jeden tatsächlich unterstützten Kanal nachgewiesen |
 | FD-05 – FluxNews-Release-SHA / finaler F-Droid-Cutover | Der Repository-Cutover von Flux nach **FluxNews** und die Ablösung der aktiven Flutter-Workflows sind abgeschlossen. Offen ist nur noch, die erste native F-Droid-Veröffentlichung auf die **explizit freigegebene FluxNews-Release-SHA** festzulegen und die finalen Metadaten darauf auszurichten. Der frühere Import-/Migrations-Commit ist **kein Release-Commit**. | Historische Flutter-Tags/Builds bleiben erreichbar; das finale Rezept und die F-Droid-Metadaten referenzieren ausschließlich die freigegebene FluxNews-Release-SHA |
-| FD-06 – Release-Gate/Publish | Erst nach FD-01 bis FD-05 finale Android-Version, F-Droid-Quellbuild und Release-SHA freigeben. | Die Release-Orchestrierung läuft **nur in FluxNews**; separater autorisierter Publikationsschritt. Kein vorzeitiger Tag, Store-Upload oder automatischer GitLab-MR |
+| FD-06 – Release-Gate/Publish | Erst nach den einschlägigen Abnahmen finale Android-Version, F-Droid-Quellbuild und Release-SHA freigeben. | Veröffentlichung in FluxNews und separat manuell freigegebene Einreichung; echter GitLab-Schreibpfad, offizieller F-Droid-Build, Dual-Signing-Veröffentlichung und offizieller Cutover bleiben unbestätigt |
 
 ## In dieser lokalen Phase ausdrücklich nicht ausgeführt
 

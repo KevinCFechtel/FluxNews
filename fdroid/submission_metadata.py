@@ -1,0 +1,175 @@
+"""Extend official fdroiddata metadata without reserializing its history."""
+
+import yaml
+
+from prepare_native_recipe import native_recipe
+from submission_release import DEVELOPER_KEY, FDROID_KEY, require
+
+DISPLAY_FIELDS = {
+    "AntiFeatures", "AuthorName", "Categories", "Changelog", "Description",
+    "IssueTracker", "License", "MaintainerNotes", "Name", "SourceCode", "Summary", "WebSite",
+}
+CURRENT = {"CurrentVersion", "CurrentVersionCode"}
+POLICY = {"UpdateCheckMode", "UpdateCheckData", "VercodeOperation"}
+LEGACY_UPDATE_DATA = r"pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+"
+REPO = "https://github.com/KevinCFechtel/FluxNews.git"
+MISSING = object()
+
+
+class StrictLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        require(not self.check_event(yaml.AliasEvent), "Metadata must not use YAML aliases")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key) for key, _ in node.value]
+        require(all(isinstance(key, (str, int)) for key in keys) and len(keys) == len(set(keys)),
+                "Duplicate or invalid YAML mapping key")
+        return super().construct_mapping(node, deep)
+
+
+class Metadata:
+    def __init__(self, text):
+        self.text = text
+        self.data = yaml.load(text, Loader=StrictLoader)
+        root = yaml.compose(text)
+        require(isinstance(root, yaml.MappingNode), "Expected a metadata mapping")
+        self.nodes = {key.value: (key, value) for key, value in root.value}
+        builds = self.data["Builds"]
+        require(isinstance(builds, list) and builds and not self.nodes["Builds"][1].flow_style,
+                "Expected a block sequence of existing builds")
+        codes = [build["versionCode"] for build in builds]
+        require(all(type(code) is int and code > 0 for code in codes) and len(codes) == len(set(codes)),
+                "Invalid or duplicate historical build versionCode")
+        require(
+            self.data["RepoType"] == "git" and self.data["Repo"] == REPO
+            and self.data["AutoUpdateMode"] == "None" and "Binaries" not in self.data
+            and set(self.data["AllowedAPKSigningKeys"]) == {DEVELOPER_KEY, FDROID_KEY}
+            and len(self.data["AllowedAPKSigningKeys"]) == 2,
+            "Official source, manual release policy, or dual signing configuration changed",
+        )
+
+    def build(self, code):
+        matches = [build for build in self.data["Builds"] if build["versionCode"] == code]
+        return matches[0] if matches else None
+
+    def field_text(self, key):
+        start, end = self.field_span(key)
+        return self.text[start:end]
+
+    def field_span(self, key):
+        start, value = self.nodes[key]
+        return start.start_mark.index, self.line_end(value)
+
+    def line_end(self, node):
+        # A block node's end_mark includes interstitial comments up to the
+        # next key. Use the end of its final content instead.
+        if isinstance(node, yaml.MappingNode) and node.value and not node.flow_style:
+            return self.line_end(node.value[-1][1])
+        if isinstance(node, yaml.SequenceNode) and node.value and not node.flow_style:
+            return self.line_end(node.value[-1])
+        index = node.end_mark.index
+        if index and self.text[index - 1] == "\n":
+            return index
+        end = self.text.find("\n", index)
+        return end + 1 if end != -1 else len(self.text)
+
+    def append_build(self, recipe):
+        # Insert after the last build, leaving historical text/comments intact.
+        index = self.field_span("Builds")[1]
+        return self.text[:index] + "\n" + recipe.strip("\n") + "\n" + self.text[index:]
+
+    def edit(self, changes):
+        text = self.text
+        spans = []
+        for key, replacement in changes.items():
+            if key in self.nodes:
+                spans.append((*self.field_span(key), replacement))
+            else:
+                text += replacement
+        for start, end, replacement in sorted(spans, reverse=True):
+            text = text[:start] + replacement + text[end:]
+        return text
+
+
+def build_identity(build, release):
+    require(
+        build and build["versionName"] == release.version and build["versionCode"] == release.code
+        and build["commit"] == release.sha and build.get("subdir") == "android",
+        "Native recipe disagrees with the immutable release identity",
+    )
+
+
+def approved_recipe(template, release):
+    text = native_recipe(template, release.version, release.code, release.sha)
+    build = yaml.load(text, Loader=StrictLoader)[0]
+    build_identity(build, release)
+    require(
+        not {"binary", "disable", "novcheck", "scanignore", "scandelete"} & build.keys()
+        and build.get("rm") in (None, ["Archived/Flutter"]),
+        "Native recipe must keep both signing paths and must not suppress scanner findings",
+    )
+    return text, build
+
+
+def changed_fields(before, after):
+    return {key for key in before.keys() | after.keys()
+            if before.get(key, MISSING) != after.get(key, MISSING)}
+
+
+def carry_review_edits(upstream, base, branch, previous, desired, release):
+    build = branch.build(release.code)
+    build_identity(build, release)
+    build_identity(previous, release)
+    require(
+        [item for item in branch.data["Builds"] if item is not build] == base.data["Builds"],
+        "Merge request modifies historical builds or adds an unrelated build",
+    )
+    require(
+        branch.data["CurrentVersion"] == release.version
+        and branch.data["CurrentVersionCode"] == release.code
+        and branch.data["UpdateCheckMode"] == "None"
+        and not {"UpdateCheckData", "VercodeOperation"} & branch.data.keys(),
+        "Merge request version or manual update policy changed unexpectedly",
+    )
+    for key in changed_fields(previous, build):
+        require(build.get(key, MISSING) == desired.get(key, MISSING),
+                f"Merge request changed recipe field {key!r}; incorporate the review edit on main first")
+    changes = changed_fields(base.data, branch.data) - ({"Builds"} | CURRENT | POLICY)
+    require(changes <= DISPLAY_FIELDS, "Merge request has unexpected application metadata changes")
+    edits = {}
+    for key in sorted(changes):
+        old, reviewed = base.data.get(key, MISSING), branch.data.get(key, MISSING)
+        new = upstream.data.get(key, MISSING)
+        require(new == old or new == reviewed, f"Upstream and review edits conflict on {key}")
+        if new != reviewed:
+            edits[key] = "" if reviewed is MISSING else branch.field_text(key)
+    return edits
+
+
+def extend_metadata(upstream, recipe, desired, release, *, review=None):
+    data = upstream.data
+    require(
+        type(data["CurrentVersionCode"]) is int and release.code > data["CurrentVersionCode"]
+        and all(build["versionCode"] < release.code and build["versionName"] != release.version
+                and build.get("commit") != release.sha for build in data["Builds"]),
+        "Release version or source already exists, or versionCode is not newer than upstream",
+    )
+    require(
+        data.get("UpdateCheckMode") in {"None", "Tags"}
+        and data.get("UpdateCheckData") in {None, LEGACY_UPDATE_DATA}
+        and data.get("VercodeOperation") in (None, ["%c + 1", "%c + 2", "%c + 3"]),
+        "Upstream update strategy changed; review before switching to manual native releases",
+    )
+    edits = carry_review_edits(upstream, *review, desired, release) if review else {}
+    edits.update({
+        "CurrentVersion": f"CurrentVersion: {release.version}\n",
+        "CurrentVersionCode": f"CurrentVersionCode: {release.code}\n",
+    })
+    if data["UpdateCheckMode"] != "None":
+        edits["UpdateCheckMode"] = "UpdateCheckMode: None\n"
+    edits.update({key: "" for key in ("UpdateCheckData", "VercodeOperation") if key in data})
+    result = Metadata(Metadata(upstream.edit(edits)).append_build(recipe))
+    require(result.data["Builds"] == data["Builds"] + [desired],
+            "Generated metadata differs from the approved recipe or changes historical builds")
+    return result.text
