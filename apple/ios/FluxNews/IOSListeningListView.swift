@@ -73,7 +73,6 @@ struct IOSListeningListView: View {
                     refreshToken: artworkRefreshToken(artworkEnclosure),
                     playbackCoordinator: playbackCoordinator
                 )
-                .frame(width: 80, height: 80)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top, spacing: 6) {
@@ -485,6 +484,7 @@ struct IOSListeningListView: View {
             let pixelCost: Int
         }
 
+        nonisolated private static let artworkSize: CGFloat = 80
         nonisolated(unsafe) private static let cache = NSCache<NSString, UIImage>()
         nonisolated(unsafe) private static let fallbackImage: UIImage? =
             AppleFallbackArtwork.data().flatMap(UIImage.init(data:))
@@ -517,6 +517,7 @@ struct IOSListeningListView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .frame(width: Self.artworkSize, height: Self.artworkSize)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .task(id: refreshToken, priority: .utility) {
                 guard let enclosureID, let cacheKey else {
@@ -565,7 +566,7 @@ struct IOSListeningListView: View {
             displayScale: CGFloat
         ) async -> PreparedArtwork? {
             await Task.detached(priority: .utility) {
-                let maxPixelSize = Int((56 * max(displayScale, 1)).rounded(.up))
+                let maxPixelSize = Int((Self.artworkSize * max(displayScale, 1)).rounded(.up))
                 guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
                     return nil
                 }
