@@ -579,8 +579,36 @@ final class IOSMediaPlaybackCoordinator {
         } catch { return nil }
     }
 
-    private func checkpoint() async { guard let activeEnclosureID else { return }; await coreAccess.checkpoint(enclosureID: activeEnclosureID, positionMs: engine.currentPositionMs, durationMs: engine.durationMs ?? preparedDurationMs) }
-    private func handleNaturalEnd() { guard let activeEnclosureID, !completionSent else { return }; Task { @MainActor [weak self] in guard let self else { return }; do { try await self.coreAccess.completed(enclosureID: activeEnclosureID, durationMs: self.engine.durationMs ?? self.preparedDurationMs); self.completionSent = true; self.preparedStatus = .completed; self.presentationState.setStatus(.paused); self.presentationState.setPosition(self.engine.currentPositionMs); self.stopCheckpointTimer(); self.onPlaybackUseChanged?() } catch { self.presentationState.setStatus(.paused); self.logger.error("media completion failed: \(String(reflecting: error))") } } }
+    private func checkpoint() async {
+        guard let activeEnclosureID, !presentationState.hasReachedEnd,
+              preparedStatus != .completed else { return }
+        await coreAccess.checkpoint(enclosureID: activeEnclosureID, positionMs: engine.currentPositionMs, durationMs: engine.durationMs ?? preparedDurationMs)
+    }
+    private func handleNaturalEnd() {
+        guard let enclosureID = activeEnclosureID, !completionSent,
+              !presentationState.hasReachedEnd else { return }
+        let generation = coreAccessGeneration
+        let duration = engine.durationMs ?? preparedDurationMs
+        presentationState.markReachedEnd()
+        if presentationState.status != .stopped { presentationState.setStatus(.paused) }
+        presentationState.setPosition(engine.currentPositionMs)
+        stopCheckpointTimer()
+
+        Task { @MainActor [weak self] in
+            guard let self, self.coreAccessGeneration == generation else { return }
+            do {
+                try await self.coreAccess.completed(enclosureID: enclosureID, durationMs: duration)
+                guard self.coreAccessGeneration == generation else { return }
+                if self.activeEnclosureID == enclosureID, self.presentationState.hasReachedEnd {
+                    self.completionSent = true
+                    self.preparedStatus = .completed
+                }
+                self.onPlaybackUseChanged?()
+            } catch {
+                self.logger.error("media completion failed: \(String(reflecting: error))")
+            }
+        }
+    }
     private func handleDuration(_ duration: UInt64) { guard lastObservedDurationMs != duration else { return }; lastObservedDurationMs = duration; preparedDurationMs = duration; presentationState.setDuration(duration); guard let activeEnclosureID else { return }; Task { @MainActor [weak self] in await self?.coreAccess.observeDuration(enclosureID: activeEnclosureID, durationMs: duration) } }
     private func handleInterruptionBegan() { shouldResumeAfterInterruption = engine.isPlaying; engine.pause(); presentationState.setStatus(.paused); stopCheckpointTimer(); Task { @MainActor [weak self] in await self?.checkpoint() } }
     private func handleInterruptionEnded(shouldResume: Bool) { guard shouldResumeAfterInterruption else { return }; shouldResumeAfterInterruption = false; guard shouldResume, let activeEnclosureID else { return }; Task { @MainActor [weak self] in guard let self else { return }; try? await self.play(enclosureID: activeEnclosureID) } }

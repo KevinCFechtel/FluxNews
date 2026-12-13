@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -76,7 +77,12 @@ internal data class AndroidMediaPlaybackState(
     val chapters: List<MediaChapter> = emptyList(),
     val artworkSource: MediaArtworkSource? = null,
     val errorMessage: String? = null,
-)
+    val hasReachedEnd: Boolean = false,
+) {
+    val showsMiniPlayer: Boolean
+        get() = enclosureId != null && status != AndroidMediaPlaybackPresentationStatus.Stopped &&
+            !hasReachedEnd
+}
 
 
 internal data class AndroidMediaSleepTimerState(
@@ -236,15 +242,17 @@ internal class AndroidMediaPlaybackCoordinator(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val previous = mutableState.value.status
-            mutableState.value = mutableState.value.copy(
-                status = if (isPlaying) {
-                    AndroidMediaPlaybackPresentationStatus.Playing
-                } else if (previous == AndroidMediaPlaybackPresentationStatus.Playing) {
-                    AndroidMediaPlaybackPresentationStatus.Paused
-                } else {
-                    previous
-                },
-            )
+            mutableState.update { state ->
+                when {
+                    isPlaying -> state.copy(
+                        status = AndroidMediaPlaybackPresentationStatus.Playing,
+                        hasReachedEnd = false,
+                    )
+                    state.status == AndroidMediaPlaybackPresentationStatus.Playing ->
+                        state.copy(status = AndroidMediaPlaybackPresentationStatus.Paused)
+                    else -> state
+                }
+            }
             if (isPlaying) {
                 startRuntimeJobs()
             } else {
@@ -258,31 +266,32 @@ internal class AndroidMediaPlaybackCoordinator(
         override fun onPlaybackStateChanged(playbackState: Int) {
             when (playbackState) {
                 Player.STATE_BUFFERING -> {
-                    mutableState.value = mutableState.value.copy(
-                        isLoading = true,
-                        isBuffering = true,
-                    )
+                    mutableState.update { it.copy(isLoading = true, isBuffering = true) }
                 }
                 Player.STATE_READY -> {
-                    mutableState.value = mutableState.value.copy(
-                        isLoading = false,
-                        isBuffering = false,
-                    )
+                    mutableState.update { it.copy(isLoading = false, isBuffering = false) }
                     scope.launch { observeDurationFromController() }
                 }
                 Player.STATE_ENDED -> {
-                    mutableState.value = mutableState.value.copy(
-                        isLoading = false,
-                        isBuffering = false,
-                    )
+                    val state = mutableState.value
+                    val enclosureId = state.enclosureId ?: return
+                    val generation = activeGeneration ?: return
+                    val mediaController = controller ?: return
+                    if (mediaController.currentMediaItem?.mediaId != enclosureId.toString()) return
+                    val duration = mediaController.duration
+                        .takeIf { it != C.TIME_UNSET && it > 0L } ?: state.durationMs
+                    mutableState.update {
+                        if (it.enclosureId == enclosureId) {
+                            it.copy(isLoading = false, isBuffering = false, hasReachedEnd = true)
+                        } else {
+                            it
+                        }
+                    }
                     stopRuntimeJobs()
-                    scope.launch { handleNaturalCompletion() }
+                    scope.launch { handleNaturalCompletion(enclosureId, generation, duration) }
                 }
                 Player.STATE_IDLE -> {
-                    mutableState.value = mutableState.value.copy(
-                        isLoading = false,
-                        isBuffering = false,
-                    )
+                    mutableState.update { it.copy(isLoading = false, isBuffering = false) }
                 }
             }
         }
@@ -292,21 +301,25 @@ internal class AndroidMediaPlaybackCoordinator(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
-            mutableState.value = mutableState.value.copy(
-                positionMs = newPosition.positionMs.coerceAtLeast(0L),
-            )
+            mutableState.update { it.copy(positionMs = newPosition.positionMs.coerceAtLeast(0L)) }
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 scope.launch { checkpointCurrent() }
             }
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            mutableState.value = mutableState.value.copy(
-                isLoading = false,
-                isBuffering = false,
-                status = AndroidMediaPlaybackPresentationStatus.Paused,
-                errorMessage = error.localizedMessage ?: "Media playback failed.",
-            )
+            mutableState.update { state ->
+                state.copy(
+                    isLoading = false,
+                    isBuffering = false,
+                    status = if (state.status == AndroidMediaPlaybackPresentationStatus.Stopped) {
+                        state.status
+                    } else {
+                        AndroidMediaPlaybackPresentationStatus.Paused
+                    },
+                    errorMessage = error.localizedMessage ?: applicationContext.getString(R.string.l10n_playback_failed),
+                )
+            }
             stopRuntimeJobs()
             scope.launch { checkpointCurrent() }
         }
@@ -450,6 +463,7 @@ internal class AndroidMediaPlaybackCoordinator(
             chapters = chapters,
             artworkSource = preparation.artworkSource,
             errorMessage = null,
+            hasReachedEnd = false,
         )
 
         return ResolvedPlaybackPreparation(
@@ -488,34 +502,31 @@ internal class AndroidMediaPlaybackCoordinator(
             withContext(Dispatchers.Main.immediate) {
                 mediaController.pause()
             }
-            mutableState.value = mutableState.value.copy(
-                status = AndroidMediaPlaybackPresentationStatus.Paused,
-            )
+            mutableState.update { it.copy(status = AndroidMediaPlaybackPresentationStatus.Paused) }
             stopRuntimeJobs()
             checkpointCurrent()
         }
     }
 
-    suspend fun stop() {
-        commandMutex.withLock {
-            val mediaController = controller ?: return@withLock
-            withContext(Dispatchers.Main.immediate) {
-                mediaController.pause()
+    fun stop(enclosureId: Long) {
+        // The player sheet can be dismissed while this command is still running.
+        scope.launch {
+            commandMutex.withLock {
+                if (mutableState.value.enclosureId != enclosureId) return@withLock
+                withContext(Dispatchers.Main.immediate) {
+                    controller?.pause()
+                }
+                mutableState.update { it.copy(status = AndroidMediaPlaybackPresentationStatus.Stopped) }
+                stopRuntimeJobs()
+                checkpointCurrent()
             }
-            mutableState.value = mutableState.value.copy(
-                status = AndroidMediaPlaybackPresentationStatus.Stopped,
-            )
-            stopRuntimeJobs()
-            checkpointCurrent()
         }
     }
 
     suspend fun handleExternalStop() {
         commandMutex.withLock {
             if (mutableState.value.enclosureId == null) return@withLock
-            mutableState.value = mutableState.value.copy(
-                status = AndroidMediaPlaybackPresentationStatus.Stopped,
-            )
+            mutableState.update { it.copy(status = AndroidMediaPlaybackPresentationStatus.Stopped) }
             stopRuntimeJobs()
             checkpointCurrent()
         }
@@ -531,7 +542,7 @@ internal class AndroidMediaPlaybackCoordinator(
             withContext(Dispatchers.Main.immediate) {
                 mediaController.seekTo(target)
             }
-            mutableState.value = mutableState.value.copy(positionMs = target)
+            mutableState.update { it.copy(positionMs = target) }
             checkpointCurrent()
         }
     }
@@ -549,7 +560,7 @@ internal class AndroidMediaPlaybackCoordinator(
     suspend fun setPlaybackRate(rate: Float) {
         val rounded = AndroidMediaPlaybackRatePolicy.normalized(rate) ?: return
         commandMutex.withLock {
-            mutableState.value = mutableState.value.copy(playbackRate = rounded)
+            mutableState.update { it.copy(playbackRate = rounded) }
             controller?.let { mediaController ->
                 withContext(Dispatchers.Main.immediate) {
                     mediaController.setPlaybackSpeed(rounded)
@@ -576,10 +587,7 @@ internal class AndroidMediaPlaybackCoordinator(
             coreRuntime.activeSessionGeneration() == generation &&
             mutableState.value.enclosureId == enclosureId
         ) {
-            mutableState.value = mutableState.value.copy(
-                artworkSource = refreshed.first,
-                chapters = refreshed.second,
-            )
+            mutableState.update { it.copy(artworkSource = refreshed.first, chapters = refreshed.second) }
         }
     }
 
@@ -636,10 +644,9 @@ internal class AndroidMediaPlaybackCoordinator(
         targetDurationMs?.let {
             lastObservedDurationMs = it
         }
-        mutableState.value = mutableState.value.copy(
-            positionMs = targetPositionMs.coerceAtLeast(0L),
-            durationMs = targetDurationMs ?: mutableState.value.durationMs,
-        )
+        mutableState.update {
+            it.copy(positionMs = targetPositionMs.coerceAtLeast(0L), durationMs = targetDurationMs ?: it.durationMs)
+        }
     }
 
     suspend fun artworkSource(enclosureId: Long): MediaArtworkSource? {
@@ -710,11 +717,16 @@ internal class AndroidMediaPlaybackCoordinator(
     }
 
     suspend fun checkpointCurrent() {
-        val enclosureId = mutableState.value.enclosureId ?: return
+        val before = mutableState.value
+        val enclosureId = before.enclosureId ?: return
         val generation = activeGeneration ?: return
-        if (coreRuntime.activeSessionGeneration() != generation) return
+        if (coreRuntime.activeSessionGeneration() != generation ||
+            before.hasReachedEnd || preparedStatus == PlaybackStatus.COMPLETED
+        ) return
 
         val snapshot = controllerSnapshot() ?: return
+        val current = mutableState.value
+        if (current.enclosureId != enclosureId || current.hasReachedEnd) return
         try {
             coreRuntime.localForGeneration(generation) { core ->
                 core.checkpointPlayback(
@@ -836,10 +848,9 @@ internal class AndroidMediaPlaybackCoordinator(
 
     private suspend fun updatePositionFromController() {
         val snapshot = controllerSnapshot() ?: return
-        mutableState.value = mutableState.value.copy(
-            positionMs = snapshot.first,
-            durationMs = snapshot.second ?: mutableState.value.durationMs,
-        )
+        mutableState.update {
+            it.copy(positionMs = snapshot.first, durationMs = snapshot.second ?: it.durationMs)
+        }
     }
 
     private suspend fun currentPositionMs(): Long =
@@ -860,7 +871,7 @@ internal class AndroidMediaPlaybackCoordinator(
         if (coreRuntime.activeSessionGeneration() != generation) return
 
         val duration = controllerSnapshot()?.second ?: return
-        mutableState.value = mutableState.value.copy(durationMs = duration)
+        mutableState.update { it.copy(durationMs = duration) }
         if (lastObservedDurationMs == duration) return
         lastObservedDurationMs = duration
 
@@ -882,13 +893,11 @@ internal class AndroidMediaPlaybackCoordinator(
         }
     }
 
-    private suspend fun handleNaturalCompletion() {
-        if (completionSent) return
-        val enclosureId = mutableState.value.enclosureId ?: return
-        val generation = activeGeneration ?: return
-        if (coreRuntime.activeSessionGeneration() != generation) return
-        val duration = controllerSnapshot()?.second ?: mutableState.value.durationMs
-
+    private suspend fun handleNaturalCompletion(enclosureId: Long, generation: Long, duration: Long?) {
+        val ended = mutableState.value
+        if (completionSent || coreRuntime.activeSessionGeneration() != generation ||
+            ended.enclosureId != enclosureId || !ended.hasReachedEnd
+        ) return
         try {
             coreRuntime.localForGeneration(generation) { core ->
                 core.playbackCompleted(
@@ -900,13 +909,24 @@ internal class AndroidMediaPlaybackCoordinator(
             }
             if (coreRuntime.activeSessionGeneration() != generation) return
             runCatching { onCoreMediaMutation(generation) }
-            completionSent = true
-            preparedStatus = PlaybackStatus.COMPLETED
-            mutableState.value = mutableState.value.copy(
-                positionMs = duration ?: mutableState.value.positionMs,
-                durationMs = duration ?: mutableState.value.durationMs,
-                status = AndroidMediaPlaybackPresentationStatus.Completed,
-            )
+            commandMutex.withLock {
+                if (activeGeneration != generation || mutableState.value.enclosureId != enclosureId ||
+                    !mutableState.value.hasReachedEnd
+                ) return@withLock
+                completionSent = true
+                preparedStatus = PlaybackStatus.COMPLETED
+                mutableState.update { state ->
+                    state.copy(
+                        positionMs = duration ?: state.positionMs,
+                        durationMs = duration ?: state.durationMs,
+                        status = if (state.status == AndroidMediaPlaybackPresentationStatus.Stopped) {
+                            state.status
+                        } else {
+                            AndroidMediaPlaybackPresentationStatus.Completed
+                        },
+                    )
+                }
+            }
         } catch (failure: Throwable) {
             if (coreRuntime.activeSessionGeneration() == generation) {
                 diagnostics.record(
@@ -914,10 +934,20 @@ internal class AndroidMediaPlaybackCoordinator(
                     "media",
                     "Playback completion failed: ${failure.javaClass.simpleName}",
                 )
-                mutableState.value = mutableState.value.copy(
-                    status = AndroidMediaPlaybackPresentationStatus.Paused,
-                    errorMessage = "Playback completion could not be saved.",
-                )
+                mutableState.update { state ->
+                    if (state.enclosureId == enclosureId && state.hasReachedEnd) {
+                        state.copy(
+                            status = if (state.status == AndroidMediaPlaybackPresentationStatus.Stopped) {
+                                state.status
+                            } else {
+                                AndroidMediaPlaybackPresentationStatus.Paused
+                            },
+                            errorMessage = applicationContext.getString(R.string.l10n_playback_save_failed),
+                        )
+                    } else {
+                        state
+                    }
+                }
             }
         }
     }
