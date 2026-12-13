@@ -372,9 +372,10 @@ build-field fixes already made on the MR branch in the reviewed template.
 Compatible descriptive metadata edits are retained, and the workflow incorporates
 the latest official upstream snapshot. It aborts on conflicting edits,
 unexpected files, a moved branch or stale upstream; resolve the disagreement
-and dispatch again. An identical update is a no-op. An interrupted `submit`
-can reuse its branch only while it exactly matches the generated submission on
-the current upstream snapshot; otherwise inspect the branch and MR state before retrying.
+and dispatch again. An identical update is a no-op. If `submit` stops after
+the push, inspect the branch and MR state in GitLab. An existing matching
+request is safe to retry; a branch with no matching open request needs manual
+review and is never taken over by the workflow.
 
 The [F-Droid dual-publication method](https://f-droid.org/en/docs/Reproducible_Builds/#publish-both-upstream-developer-signed-and-f-droid-signed-apks)
 uses `fdroid signatures` on the verified published APK, plus a public signer

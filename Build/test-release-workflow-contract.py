@@ -339,6 +339,8 @@ require("Partial combined release state detected" in CANDIDATE,
 
 expected_fingerprint = "fee5401bc9d59cf5a8a461ba9698c482e87ed8ffb9258786a3d01d0356ea2ebb"
 require(expected_fingerprint in SIGN, "developer signing fingerprint changed or is missing")
+require(expected_fingerprint in (ROOT / "fdroid/submission_release.py").read_text(),
+        "F-Droid must verify the same developer certificate as the canonical signer")
 require("apksigner" in SIGN and "aapt" in SIGN,
         "signing script must verify certificate and APK identity")
 require('[0-9]+\\.[0-9]+\\.[0-9]+' in SIGN,

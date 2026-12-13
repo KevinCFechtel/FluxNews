@@ -105,7 +105,8 @@ def approved_recipe(template, release):
     build = yaml.load(text, Loader=StrictLoader)[0]
     build_identity(build, release)
     require(
-        not {"binary", "disable", "novcheck", "scanignore", "scandelete"} & build.keys(),
+        not {"binary", "disable", "novcheck", "scanignore", "scandelete"} & build.keys()
+        and build.get("rm") in (None, ["Archived/Flutter"]),
         "Native recipe must keep both signing paths and must not suppress scanner findings",
     )
     return text, build

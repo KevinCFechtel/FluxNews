@@ -67,10 +67,10 @@ class GitLab:
     def get_mr(self, iid):
         return gitlab(f"projects/{self.upstream}/merge_requests/{iid}")
 
-    def merge_requests(self, **filters):
+    def merge_requests(self, project=None, **filters):
         page = 1
         while True:
-            rows = gitlab(f"projects/{self.upstream}/merge_requests", query={
+            rows = gitlab(f"projects/{project or self.upstream}/merge_requests", query={
                 "state": "opened", "scope": "all", "per_page": 100, "page": page, **filters,
             })
             require(isinstance(rows, list), "Invalid GitLab merge request list")
@@ -89,6 +89,13 @@ class GitLab:
                     and re.search(rf"(?<![\d.])(?:{re.escape(release.version)}|{release.code})(?![\d.])", text)):
                 raise ValueError(f"Possible duplicate FluxNews merge request !{int(mr['iid'])}; review manually")
         return self.get_mr(exact[0]["iid"]) if exact else None
+
+    def verify_unused_branch(self, branch):
+        require(
+            not any(self.merge_requests(source_branch=branch, state="all"))
+            and not any(self.merge_requests(self.fork, source_branch=branch, state="all")),
+            "A past or other merge request already uses this branch; inspect it on GitLab",
+        )
 
     def creation_options(self, release, first_native):
         checks = (
@@ -112,7 +119,9 @@ class GitLab:
                 "`x86_64` and `armeabi-v7a` in place of separate Flutter APKs. The recipe "
                 "preserves F-Droid signing and supplies the public developer signatures for "
                 "dual publication. Historical recipes and signatures are retained.\n\n"
-                "The native app implements copy/import-only migration of supported Flutter data "
+                "The native app implements [copy/import-only migration of supported Flutter data]"
+                f"(https://github.com/{REPOSITORY}/blob/{release.sha}/docs/platforms/android/ANDROID.md"
+                "#29-retained-e9-production-migration-invariants-completed) "
                 "and leaves the original data intact. Device acceptance for updates from both "
                 "historical F-Droid signing variants is tracked separately (FD-04); this CI run "
                 "does not establish that device acceptance or official F-Droid build acceptance.\n\n"
@@ -244,6 +253,9 @@ def snapshot(repo, lab, release, mode, iid, signatures):
     require(mode != "update" or isinstance(mr, dict) and mr, "Missing GitLab merge request")
     if mode == "submit":
         mr = lab.find_duplicate(branch, release)
+        if not mr:
+            require(not head, "Fork branch already exists without the matching open request; inspect it on GitLab")
+            lab.verify_unused_branch(branch)
     if mr:
         require(lab.verify_mr(mr, iid or mr["iid"], branch, release) == head,
                 "Merge request head is stale or no longer matches the fork branch")
@@ -257,15 +269,6 @@ def snapshot(repo, lab, release, mode, iid, signatures):
     metadata = extend_metadata(upstream, recipe, desired, release, review=review).encode()
     files = {METADATA: metadata, **signatures}
     tree = repo.build_tree(files)
-    if mode == "submit" and head and not mr:
-        # Recover an interrupted push/create only if it is exactly our submission
-        # on this upstream snapshot and no prior MR exists on that branch.
-        require(not list(lab.merge_requests(source_branch=branch, state="all")),
-                "A previous merge request already uses this branch; inspect it on GitLab")
-        tree_and_message = repo.git("show", "-s", "--format=%T%n%B", head).decode().splitlines()
-        require(tree_and_message[0] == tree and release.marker in tree_and_message[1:]
-                and repo.git("merge-base", head, repo.upstream).decode().strip() == repo.upstream,
-                "Existing fork branch has no matching open merge request; inspect it manually")
     plan = {
         "release": asdict(release), "mode": mode, "iid": iid,
         "upstream": repo.upstream, "head": head,
@@ -292,16 +295,18 @@ def publish(repo, lab, plan, release, token):
     else:
         require(lab.find_duplicate(branch, release) is None, "A merge request was opened during validation")
     if not iid:
+        require(not head, "Creating a merge request requires a new fork branch")
+        lab.verify_unused_branch(branch)
         require(repo.remote_sha(f"{GITLAB}/{UPSTREAM}.git", TARGET) == plan["upstream"],
                 "Official upstream advanced; start a fresh validation")
-        commit = repo.commit(plan["tree"], head, release)
-        repo.push(branch, commit, head, token, options=lab.creation_options(release, plan["first_native"]))
+        commit = repo.commit(plan["tree"], None, release)
+        repo.push(branch, commit, None, token, options=lab.creation_options(release, plan["first_native"]))
         created = lab.find_duplicate(branch, release)
-        require(created, f"GitLab has not reported the MR for {branch}; inspect it or retry submit")
+        require(created, f"GitLab has not reported the MR for {branch}; inspect the branch and MR state")
         iid = created["iid"]
         require(lab.verify_mr(created, iid, branch, release) == commit,
                 "The created merge request does not yet report the submitted commit; inspect it on GitLab")
-        changed = set(plan["files"]) if not head else set()
+        changed = set(plan["files"])
         message = "Created merge request"
     else:
         message = "Merge request unchanged"

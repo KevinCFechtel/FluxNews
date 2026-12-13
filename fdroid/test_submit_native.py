@@ -135,6 +135,7 @@ class ReleaseTests(unittest.TestCase):
             sums.write_text(f"{apk_hash}  wrong.apk\n")
             with self.assertRaises(ValueError):
                 verify_checksums(replace(release, sums_sha256=hashlib.sha256(sums.read_bytes()).hexdigest()), apk, sums)
+            sums.write_text(f"{apk_hash}  {RELEASE.apk_name}\n")
             apk.write_bytes(b"modified")
             with self.assertRaises(ValueError):
                 verify_checksums(release, apk, sums)
@@ -254,6 +255,9 @@ class GitLabTests(unittest.TestCase):
         with patch.object(self.lab, "merge_requests", side_effect=([], [alternative])):
             with self.assertRaisesRegex(ValueError, "duplicate"):
                 self.lab.find_duplicate(BRANCH, RELEASE)
+        with patch.object(self.lab, "merge_requests", side_effect=([], [self.mr])):
+            with self.assertRaisesRegex(ValueError, "already uses this branch"):
+                self.lab.verify_unused_branch(BRANCH)
 
     def test_gitlab_creation_targets_official_repository_and_includes_evidence(self):
         with patch.dict(os.environ, GITHUB_RUN_ID="42"):
@@ -268,7 +272,7 @@ class GitLabTests(unittest.TestCase):
         self.assertNotIn("\n", description)
 
     @patch("submit_native.summary")
-    def test_publish_submit_update_retry_and_noop(self, summary):
+    def test_publish_submit_update_and_noop(self, summary):
         lab = Mock()
         lab.get_mr.return_value = self.mr
         lab.find_duplicate.side_effect = [None, self.mr]
@@ -314,11 +318,20 @@ class GitLabTests(unittest.TestCase):
         lab.creation_options.assert_not_called()
 
         repo.remote_sha.return_value = BASE
-        lab.find_duplicate.side_effect = [None, self.mr]
-        lab.verify_mr.return_value = repo.commit.return_value
-        publish(repo, lab, plan | dict(mode="submit", mr=None, head=HEAD), RELEASE, "fake")
-        repo.push.assert_called_once_with(BRANCH, repo.commit.return_value, HEAD, "fake",
-                                          options=lab.creation_options.return_value)
+        lab.find_duplicate.side_effect = None
+        lab.find_duplicate.return_value = None
+        with self.assertRaisesRegex(ValueError, "requires a new fork branch"):
+            publish(repo, lab, plan | dict(mode="submit", mr=None, head=HEAD), RELEASE, "fake")
+        repo.push.assert_not_called()
+
+    def test_submit_refuses_existing_branch_without_matching_merge_request(self):
+        repo = Mock()
+        repo.remote_sha.return_value = HEAD
+        lab = Mock()
+        lab.find_duplicate.return_value = None
+        with self.assertRaisesRegex(ValueError, "without the matching open request"):
+            snapshot(repo, lab, RELEASE, "submit", None, SIGNATURES)
+        repo.fetch_branch.assert_not_called()
 
     def test_plan_rejects_out_of_scope_paths_and_tampered_signature(self):
         repo = DataRepo.__new__(DataRepo)
