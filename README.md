@@ -86,7 +86,10 @@ Access your favorite news and podcasts directly from the macOS menu bar. Stay in
 | <img src="./screenshots/android/phone/visual.png" width="240" alt="Flux News article list in Visual layout on Android"> | <img src="./screenshots/apple/iPhone/visual.png" width="240" alt="Flux News article list in Visual layout on iPhone"> |
 | <img src="./screenshots/android/phone/visual_compact.png" width="240" alt="Flux News article list in Visual compact layout on Android"> | <img src="./screenshots/apple/iPhone/visual_compact.png" width="240" alt="Flux News article list in Visual compact layout on iPhone"> |
 | <img src="./screenshots/android/phone/compact.png" width="240" alt="Flux News article list in Compact layout on Android"> | <img src="./screenshots/apple/iPhone/compact.png" width="240" alt="Flux News article list in Compact layout on iPhone"> |
-| <img src="./screenshots/android/phone/darkmode.png" width="240" alt="Flux News article list in Visual darkmode layout on Android"> | <img src="./screenshots/apple/iPhone/darkmode.png" width="240" alt="Flux News article list in Visual darkmode layout on iPhone"> |
+| <img src="./screenshots/android/phone/darkmode.png" width="240" alt="Flux News article list in Visual darkmode layout on Android"> | <img src="./screenshots/apple/iPhone/darkmode.png" width="240" alt="Flux News listening List layout on iPhone"> |
+| <img src="./screenshots/android/phone/listening_list.png" width="240" alt="Flux News article list in Visual darkmode layout on Android"> | <img src="./screenshots/apple/iPhone/listening_list.png" width="240" alt="Flux News listening List layout on iPhone"> |
+| <img src="./screenshots/android/phone/reader.png" width="240" alt="Flux News article reader layout on Android"> | <img src="./screenshots/apple/iPhone/reader.png" width="240" alt="Flux News article reader layout on iPhone"> |
+| <img src="./screenshots/android/phone/search.png" width="240" alt="Flux News article search list layout on Android"> | <img src="./screenshots/apple/iPhone/search.png" width="240" alt="Flux News article search list layout on iPhone"> |
 
 ## 🔒 Privacy by Design
 
