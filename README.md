@@ -79,6 +79,12 @@ Enjoy a native Apple experience with Liquid Glass on supported operating systems
 
 Access your favorite news and podcasts directly from the macOS menu bar. Stay informed, read articles, and listen to podcasts without interrupting your workflow.
 
+## Screenshots
+
+| Android | iOS |
+| :---: | :---: |
+| <img src="./screenshots/android/phone/visual.png" width="240" alt="Flux News article list in Visual layout on Android"> | <img src="./screenshots/apple/iPhone/visual.png" width="240" alt="Flux News article list in Visual layout on iPhone"> |
+
 ## 🔒 Privacy by Design
 
 Your news. Your podcasts. Your data.
