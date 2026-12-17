@@ -79,6 +79,32 @@ Enjoy a native Apple experience with Liquid Glass on supported operating systems
 
 Access your favorite news and podcasts directly from the macOS menu bar. Stay informed, read articles, and listen to podcasts without interrupting your workflow.
 
+## Screenshots
+
+### Phones
+
+| Android | iOS |
+| :---: | :---: |
+| <img src="./screenshots/android/phone/visual.png" width="240" alt="Flux News article list in Visual layout on Android"> | <img src="./screenshots/apple/iPhone/visual.png" width="240" alt="Flux News article list in Visual layout on iPhone"> |
+| <img src="./screenshots/android/phone/visual_compact.png" width="240" alt="Flux News article list in Visual compact layout on Android"> | <img src="./screenshots/apple/iPhone/visual_compact.png" width="240" alt="Flux News article list in Visual compact layout on iPhone"> |
+| <img src="./screenshots/android/phone/compact.png" width="240" alt="Flux News article list in Compact layout on Android"> | <img src="./screenshots/apple/iPhone/compact.png" width="240" alt="Flux News article list in Compact layout on iPhone"> |
+| <img src="./screenshots/android/phone/darkmode.png" width="240" alt="Flux News article list in Visual darkmode layout on Android"> | <img src="./screenshots/apple/iPhone/darkmode.png" width="240" alt="Flux News listening List layout on iPhone"> |
+| <img src="./screenshots/android/phone/listening_list.png" width="240" alt="Flux News article list in Visual darkmode layout on Android"> | <img src="./screenshots/apple/iPhone/listening_list.png" width="240" alt="Flux News listening List layout on iPhone"> |
+| <img src="./screenshots/android/phone/reader.png" width="240" alt="Flux News article reader layout on Android"> | <img src="./screenshots/apple/iPhone/reader.png" width="240" alt="Flux News article reader layout on iPhone"> |
+| <img src="./screenshots/android/phone/search.png" width="240" alt="Flux News article search list layout on Android"> | <img src="./screenshots/apple/iPhone/search.png" width="240" alt="Flux News article search list layout on iPhone"> |
+
+### Tablets
+
+| Android tablet | iPad |
+| :---: | :---: |
+| <img src="./screenshots/android/tablet/visual.png" width="350" alt="Flux News Visual article layout in landscape on an Android tablet"> | <img src="./screenshots/apple/iPad/visual_landscape.png" width="350" alt="Flux News Visual article layout in landscape on iPad"> |
+| <img src="./screenshots/android/tablet/visual_portrait.png" width="240" alt="Flux News Visual article layout in portrait on an Android tablet"> | <img src="./screenshots/apple/iPad/visual_portrait.png" width="240" alt="Flux News Visual article layout in portrait on iPad"> |
+| <img src="./screenshots/android/tablet/visual_compact.png" width="350" alt="Flux News Visual Compact article layout on an Android tablet"> | <img src="./screenshots/apple/iPad/visual_compact_landscape.png" width="350" alt="Flux News Visual Compact article layout on iPad"> |
+| <img src="./screenshots/android/tablet/compact.png" width="350" alt="Flux News Compact article layout on an Android tablet"> | <img src="./screenshots/apple/iPad/compact_landscape.png" width="350" alt="Flux News Compact article layout on iPad"> |
+| <img src="./screenshots/android/tablet/listening_list.png" width="350" alt="Flux News Listening List on an Android tablet"> | <img src="./screenshots/apple/iPad/listening_list.png" width="350" alt="Flux News Listening List on iPad"> |
+| <img src="./screenshots/android/tablet/player.png" width="350" alt="Flux News podcast player on an Android tablet"> | <img src="./screenshots/apple/iPad/player.png" width="350" alt="Flux News podcast player on iPad"> |
+| <img src="./screenshots/android/tablet/search.png" width="350" alt="Flux News article search on an Android tablet"> | <img src="./screenshots/apple/iPad/search.png" width="350" alt="Flux News article search on iPad"> |
+
 ## 🔒 Privacy by Design
 
 Your news. Your podcasts. Your data.
