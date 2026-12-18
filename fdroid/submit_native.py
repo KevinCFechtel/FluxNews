@@ -56,6 +56,10 @@ class UpstreamAdvanced(ValueError):
     """The upstream ref moved before any fork update could take place."""
 
 
+class GitLabReadError(ValueError):
+    """GitLab did not return a readable API response."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -70,7 +74,7 @@ def gitlab(path, *, query=None):
         with build_opener(NoRedirect).open(request, timeout=30) as response:
             return json.load(response)
     except HTTPError as error:
-        raise ValueError(f"GitLab API GET failed (HTTP {error.code})") from None
+        raise GitLabReadError(f"GitLab API GET failed (HTTP {error.code})") from None
 
 
 class GitLab:
@@ -410,20 +414,26 @@ def push_and_confirm(repo, lab, branch, commit, expected_head, release, token, *
 
     # GitLab can publish the merge request after the ref has already moved.
     # Only read during this window, and accept exactly the commit we validated.
+    read_error = None
     for attempt in range(7):
-        head = repo.remote_sha(repo.fork_url, branch)
-        mr = lab.get_mr(iid) if iid else lab.find_duplicate(branch, release)
-        mr_head = lab.verify_mr(mr, iid or mr["iid"], branch, release) if mr else None
-        if head == commit and mr_head == commit:
-            return mr["iid"]
-        require(
-            head in (expected_head, commit) and mr_head in (None, expected_head, commit),
-            "GitLab branch or merge request moved unexpectedly after the push; inspect GitLab before retrying",
-        )
+        try:
+            head = repo.remote_sha(repo.fork_url, branch)
+            mr = lab.get_mr(iid) if iid else lab.find_duplicate(branch, release)
+        except (GitLabReadError, OSError, subprocess.SubprocessError) as error:
+            read_error = error
+        else:
+            read_error = None
+            mr_head = lab.verify_mr(mr, iid or mr["iid"], branch, release) if mr else None
+            if head == commit and mr_head == commit:
+                return mr["iid"]
+            require(
+                head in (expected_head, commit) and mr_head in (None, expected_head, commit),
+                "GitLab branch or merge request moved unexpectedly after the push; inspect GitLab before retrying",
+            )
         if attempt < 6:
             sleep(15)
     raise ValueError("GitLab did not confirm the pushed commit on both the branch and merge request; "
-                     "inspect GitLab before retrying")
+                     "inspect GitLab before retrying") from read_error
 
 
 def publish_snapshot(repo, lab, plan, files, release, token):

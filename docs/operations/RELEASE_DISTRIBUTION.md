@@ -365,8 +365,11 @@ Use the job summary for the Merge Request link, IID and changed FluxNews files.
 The preparation artifact contains the proposed YAML, signatures and snapshot
 identity. The version and source come from the release commit; recipe changes
 come from the reviewed `fdroid/metadata/de.circle_dev.flux_news.yml` template on
-the dispatch commit of `main`. The reusable build uses the Gradle wrapper
-version from the source checkout. For a maintainer-requested recipe fix, merge it
+the dispatch commit of `main`. The reusable build uses the pinned official
+Debian Trixie buildserver image, fdroidserver revision, and buildserver Gradle
+wrapper. `fdroid build --on-server` installs the recipe's system dependencies
+in the disposable container. CI rejects any change that `fdroid rewritemeta`
+would make to the exact proposed YAML. For a maintainer-requested recipe fix, merge it
 to `main`, then dispatch `update` with the original tag and IID. Include any
 build-field fixes already made on the MR branch in the reviewed template.
 Compatible descriptive metadata edits are retained. The workflow applies the
@@ -379,10 +382,11 @@ or unclassified paths require fresh validation.
 The release, Merge Request assignment, fork branch head and submitted file
 digests must still match the validated plan. If upstream moves again just
 before the push, the workflow refreshes and rechecks once; continued movement
-or a conflict stops the run. An identical update is a no-op. If `submit` stops after
-the push, inspect the branch and MR state in GitLab. An existing matching
-request is safe to retry; a branch with no matching open request needs manual
-review and is never taken over by the workflow.
+or a conflict stops the run. An identical update is a no-op. A timed-out or
+failed push is followed by bounded read-only checks of the fork ref and the open
+MR. Success requires both to report the exact intended commit. If GitLab does
+not confirm that state, the workflow stops for manual review without sending
+another push. A branch with no matching open request is never taken over.
 
 The [F-Droid dual-publication method](https://f-droid.org/en/docs/Reproducible_Builds/#publish-both-upstream-developer-signed-and-f-droid-signed-apks)
 uses `fdroid signatures` on the verified published APK, plus a public signer

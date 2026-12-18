@@ -19,7 +19,7 @@ from submission_release import (
     verify_badging, verify_checksums, verify_reproducibility, verify_signer,
 )
 from submit_native import (
-    DataRepo, GitLab, METADATA, TARGET, TEMPLATE, UPSTREAM, UpstreamAdvanced,
+    DataRepo, GitLab, GitLabReadError, METADATA, TARGET, TEMPLATE, UPSTREAM, UpstreamAdvanced,
     publish, publish_snapshot, snapshot, source_library_names,
 )
 
@@ -516,7 +516,11 @@ class UpstreamTests(unittest.TestCase):
             mr = self.current_mr(11)
             if mr:
                 observations.append(mr["sha"])
-                return mr if len(observations) > 1 else None
+                if len(observations) == 1:
+                    return None
+                if len(observations) == 2:
+                    raise GitLabReadError("Temporary GitLab error")
+                return mr
             return None
 
         def push_then_timeout(*pos, **kwargs):
@@ -527,8 +531,8 @@ class UpstreamTests(unittest.TestCase):
         with patch.object(self.repo, "push", side_effect=push_then_timeout) as push:
             publish(self.repo, self.lab, plan, RELEASE, **args)
             push.assert_called_once()
-        self.assertEqual(observations, [self.fork_head(), self.fork_head()])
-        sleep.assert_called_once_with(15)
+        self.assertEqual(observations, [self.fork_head()] * 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_update_transport_error_recovers_only_after_verifying_branch_and_mr(self):
         plan, args = self.prepare("update")
