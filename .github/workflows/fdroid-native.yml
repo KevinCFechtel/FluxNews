@@ -96,6 +96,12 @@ jobs:
             python3 fdroid/test_prepare_native_recipe.py
             python3 fdroid/prepare_native_recipe.py --source-sha "$SOURCE_SHA" --output fdroid-ci/metadata/de.circle_dev.flux_news.yml
           fi
+          # Mirror the registered fdroiddata srclib in the isolated CI workspace.
+          mkdir -p fdroid-ci/srclibs
+          cat > fdroid-ci/srclibs/reproducible-apk-tools.yml <<'YAML'
+          RepoType: git
+          Repo: https://gitlab.com/fdroid/reproducible-apk-tools.git
+          YAML
           echo "FDROID_SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "F-Droid source commit: $SOURCE_SHA"
           # fdroidserver 2.4.5 reads SOURCE_DATE_EPOCH before it checks out sources.
