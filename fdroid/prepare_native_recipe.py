@@ -62,5 +62,5 @@ if __name__ == "__main__":
         prepared = prepare(args.metadata.read_text(), name, number, args.source_sha)
     except (ValueError, OSError) as err: p.error(str(err))
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(prepared)
+    args.output.write_text(prepared.replace(MARKER + "\n", ""))
     print(f"Validated native recipe {name}/{number} at {args.source_sha}")
