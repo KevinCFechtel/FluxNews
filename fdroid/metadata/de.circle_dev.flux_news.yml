@@ -2895,6 +2895,8 @@ Builds:
     gradle:
       - production
     output: app/build/outputs/apk/production/release/app-production-release-unsigned.apk
+    srclibs:
+      - reproducible-apk-tools@dc069dc4cddf6ab5162f3ed3be1bc8a14711273f
     prebuild:
       - rustup default 1.99.1
       - rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
@@ -2903,6 +2905,11 @@ Builds:
       - fluxBuildVersionName=3.0.0
       - fluxAndroidIncludeArmv7=1
     ndk: 29.0.14206865
+    # Match apksigner's 0xd935 padding before F-Droid replays the developer signature.
+    postbuild:
+      - python3 "$$reproducible-apk-tools$$/zipalign.py" --page-size 16 --pad-like-apksigner
+        --replace "$$OUT$$" "$$OUT$$.aligned"
+      - mv "$$OUT$$.aligned" "$$OUT$$"
 
 AllowedAPKSigningKeys:
   - fee5401bc9d59cf5a8a461ba9698c482e87ed8ffb9258786a3d01d0356ea2ebb
