@@ -274,11 +274,17 @@ gradle_distribution = re.search(
 )
 require(gradle_distribution is not None, "Android wrapper must pin an official stable Gradle distribution")
 require("android/gradle/wrapper/gradle-wrapper.properties" in FDROID and
-        "gradle-version: ${{ steps.gradle.outputs.version }}" in FDROID,
+        "runuser -u vagrant -- gradlew-fdroid --version" in FDROID and
+        'grep -Fx "Gradle $version"' in FDROID,
         "F-Droid Gradle pin must come from the source checkout's Android wrapper")
-require('gradle --version | grep -Fx "Gradle $GRADLE_VERSION"' in FDROID and
-        "GRADLE_VERSION: ${{ steps.gradle.outputs.version }}" in FDROID,
-        "F-Droid version check must match the source checkout's Gradle version")
+require(re.search(r"image: registry\.gitlab\.com/fdroid/fdroidserver@sha256:[0-9a-f]{64}", FDROID)
+        and re.search(r"FDROIDSERVER_SHA: [0-9a-f]{40}\b", FDROID)
+        and "--on-server --no-tarball" in FDROID and "fetchsrclibs --verbose" in FDROID,
+        "F-Droid CI must run the full recipe in a pinned official buildserver")
+require("fdroid rewritemeta de.circle_dev.flux_news" in FDROID
+        and 'cmp -s "$original" "$metadata"' in FDROID
+        and "scanner --verbose --exit-code" in FDROID,
+        "F-Droid CI must reject noncanonical metadata and scanner findings")
 require("git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git" in FDROID,
         "F-Droid must check out sources from FluxNews")
 require('builds[0]["rm"] == ["Archived/Flutter"]' in FDROID,

@@ -249,10 +249,12 @@ class MetadataTests(unittest.TestCase):
             Metadata(METADATA_SOURCE + "CurrentVersionCode: 5\n")
 
     def test_review_recipe_correction_and_new_upstream_edits(self):
-        recipe = self.recipe.replace("apt-get install -y rustup", "apt-get install -y --no-install-recommends rustup")
+        installed_tools = self.desired["sudo"][1]
+        reviewed_tools = installed_tools.replace("build-essential rustup", "build-essential cmake rustup")
+        recipe = self.recipe.replace(installed_tools, reviewed_tools)
         desired = deepcopy(self.desired)
-        desired["sudo"][1] = "apt-get install -y --no-install-recommends rustup"
-        branch_text = self.initial.replace("apt-get install -y rustup", desired["sudo"][1])
+        desired["sudo"][1] = reviewed_tools
+        branch_text = self.initial.replace(installed_tools, reviewed_tools)
         branch_text += "Summary: Maintainer correction\n"
         upstream = Metadata(METADATA_SOURCE.replace("maintainer-source", "updated-upstream-source").replace("commit: legacy", "commit: newer-history"))
         review = (self.base, Metadata(branch_text), self.desired)
@@ -325,6 +327,7 @@ class GitLabTests(unittest.TestCase):
         lab.creation_options.return_value = ("merge_request.create",)
         repo = Mock()
         repo.commit.return_value = "d" * 40
+        repo.remote_sha.return_value = repo.commit.return_value
         lab.verify_mr.return_value = repo.commit.return_value
         plan = dict(branch=BRANCH, upstream=BASE, first_native=True,
                     files={METADATA: "hash", PATH: "hash"})
@@ -337,16 +340,18 @@ class GitLabTests(unittest.TestCase):
 
         repo.reset_mock()
         lab.reset_mock()
-        lab.verify_mr.return_value = HEAD
+        lab.verify_mr.side_effect = [HEAD, repo.commit.return_value]
         update = plan | dict(mode="update", mr=11, head=HEAD)
         repo.changes.return_value = {METADATA, "metadata/other.yml"}
         publish_snapshot(repo, lab, update, files, RELEASE, "fake")
         lab.creation_options.assert_not_called()
-        repo.push.assert_called_once_with(BRANCH, repo.commit.return_value, HEAD, "fake")
+        repo.push.assert_called_once_with(BRANCH, repo.commit.return_value, HEAD, "fake", options=())
         self.assertIn(METADATA, summary.call_args.args[0])
         self.assertNotIn("metadata/other.yml", summary.call_args.args[0])
 
         repo.push.reset_mock()
+        lab.verify_mr.side_effect = None
+        lab.verify_mr.return_value = HEAD
         repo.changes.return_value = set()
         repo.git.return_value = BASE.encode()
         publish_snapshot(repo, lab, update, files, RELEASE, "fake")
@@ -500,6 +505,84 @@ class UpstreamTests(unittest.TestCase):
         publish(self.repo, self.lab, plan, RELEASE, **args)
         self.assertEqual(self.repo.blob(self.fork_head(), METADATA), args["validated_metadata"])
         self.repo.refresh_upstream.assert_not_called()
+
+    @patch("submit_native.sleep")
+    def test_submit_timeout_recovers_when_merge_request_appears_later(self, sleep):
+        plan, args = self.prepare("submit")
+        real_push = self.repo.push
+        observations = []
+
+        def find_request(*_):
+            mr = self.current_mr(11)
+            if mr:
+                observations.append(mr["sha"])
+                return mr if len(observations) > 1 else None
+            return None
+
+        def push_then_timeout(*pos, **kwargs):
+            real_push(*pos, **kwargs)
+            raise subprocess.TimeoutExpired(["git", "push"], 300)
+
+        self.lab.find_duplicate.side_effect = find_request
+        with patch.object(self.repo, "push", side_effect=push_then_timeout) as push:
+            publish(self.repo, self.lab, plan, RELEASE, **args)
+            push.assert_called_once()
+        self.assertEqual(observations, [self.fork_head(), self.fork_head()])
+        sleep.assert_called_once_with(15)
+
+    def test_update_transport_error_recovers_only_after_verifying_branch_and_mr(self):
+        plan, args = self.prepare("update")
+        previous = self.fork_head()
+        self.advance({OTHER_APP: b"Unrelated edit during validation"})
+        self.repo.refresh_upstream()
+        real_push = self.repo.push
+
+        def push_then_disconnect(*pos, **kwargs):
+            real_push(*pos, **kwargs)
+            raise subprocess.CalledProcessError(1, ["git", "push"])
+
+        with patch.object(self.repo, "push", side_effect=push_then_disconnect) as push:
+            publish(self.repo, self.lab, plan, RELEASE, **args)
+            push.assert_called_once()
+        head = self.fork_head()
+        self.assertNotEqual(head, previous)
+        self.assertEqual(self.lab.verify_mr.call_args.args[0]["sha"], head)
+
+    @patch("submit_native.sleep")
+    def test_unconfirmed_submit_does_not_retry_the_push(self, sleep):
+        plan, args = self.prepare("submit")
+        real_push = self.repo.push
+        # A visible branch without an approved matching MR is never taken over.
+        self.lab.find_duplicate.side_effect = None
+        self.lab.find_duplicate.return_value = None
+
+        def push_then_timeout(*pos, **kwargs):
+            real_push(*pos, **kwargs)
+            raise subprocess.TimeoutExpired(["git", "push"], 300)
+
+        with patch.object(self.repo, "push", side_effect=push_then_timeout) as push:
+            with self.assertRaisesRegex(ValueError, "did not confirm"):
+                publish(self.repo, self.lab, plan, RELEASE, **args)
+            push.assert_called_once()
+        self.assertIsNotNone(self.fork_head())
+        self.assertEqual(sleep.call_count, 6)
+
+    @patch("submit_native.sleep")
+    def test_timeout_does_not_accept_a_different_remote_commit(self, sleep):
+        plan, args = self.prepare("submit")
+        real_push = self.repo.push
+
+        def push_different_commit(branch, commit, expected_head, token, *, options):
+            other = self.repo.commit(self.repo.build_tree({OTHER_APP: b"Unrelated commit"}), None, RELEASE)
+            self.assertNotEqual(other, commit)
+            real_push(branch, other, expected_head, token, options=options)
+            raise subprocess.TimeoutExpired(["git", "push"], 300)
+
+        with patch.object(self.repo, "push", side_effect=push_different_commit) as push:
+            with self.assertRaisesRegex(ValueError, "moved unexpectedly"):
+                publish(self.repo, self.lab, plan, RELEASE, **args)
+            push.assert_called_once()
+        sleep.assert_not_called()
 
     def test_submit_on_newer_upstream_keeps_other_app_changes_and_unused_srclib(self):
         plan, args = self.prepare("submit")

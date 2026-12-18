@@ -28,55 +28,40 @@ jobs:
     name: F-Droid metadata and source build (experimental)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    container:
+      # buildserver-trixie as used by fdroiddata MR !62917.
+      image: registry.gitlab.com/fdroid/fdroidserver@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+    defaults:
+      run:
+        shell: bash
     env:
-      FLUX_ANDROID_INCLUDE_ARMV7: "1"
-      ANDROID_NDK_VERSION: "29.0.14206865"
+      ANDROID_HOME: /opt/android-sdk
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+      LC_ALL: C.UTF-8
+      DEBIAN_FRONTEND: noninteractive
+      FDROIDSERVER: /opt/fluxnews-fdroidserver
+      # fdroidserver revision used by both the build and rewritemeta jobs of MR !62917.
+      FDROIDSERVER_SHA: 08c94c9e0062da004b841727164a55301127d07b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
           submodules: recursive
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        with:
-          packages: platform-tools
-      - name: Install Android SDK and NDK
+      - name: Prepare the official F-Droid buildserver tools
         run: |
-          ANDROID_CLI="${ANDROID_HOME}/cmdline-tools/22.0/bin/android"
-          "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "platforms/android-37.1"
-          "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "build-tools/37.0.0"
-          "${ANDROID_CLI}" --sdk="${ANDROID_HOME}" sdk install "ndk/${ANDROID_NDK_VERSION}"
-          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}" >> "${GITHUB_ENV}"
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: "1.99.1"
-          targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi
-      - name: Verify pinned Rust compiler
-        run: rustc --version | grep -F 'rustc 1.99.1 '
-      - name: Read the Gradle pin from the source checkout
-        id: gradle
-        run: |
-          version="$(sed -nE 's#^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-([0-9]+\.[0-9]+\.[0-9]+)-bin\.zip$#\1#p' android/gradle/wrapper/gradle-wrapper.properties)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-        with:
-          cache-provider: basic
-          gradle-version: ${{ steps.gradle.outputs.version }}
-      - name: Verify pinned Gradle for local F-Droid recipe
-        env:
-          GRADLE_VERSION: ${{ steps.gradle.outputs.version }}
-        run: gradle --version | grep -Fx "Gradle $GRADLE_VERSION"
-      - name: Install fdroidserver in isolated Python environment
-        run: |
-          python3 -m venv "${RUNNER_TEMP}/fdroid-venv"
-          "${RUNNER_TEMP}/fdroid-venv/bin/pip" install --upgrade pip
-          "${RUNNER_TEMP}/fdroid-venv/bin/pip" install "fdroidserver==2.4.5"
-          echo "${RUNNER_TEMP}/fdroid-venv/bin" >> "${GITHUB_PATH}"
+          apt-get update
+          apt-get -y dist-upgrade
+          apt-get install -y --no-install-recommends sudo openjdk-21-jdk-headless
+          update-alternatives --set java "$JAVA_HOME/bin/java"
+          sdkmanager "platform-tools" "build-tools;31.0.0"
+          test ! -x /usr/bin/cc # The recipe must supply the host linker.
+          git init "$FDROIDSERVER"
+          git -C "$FDROIDSERVER" -c transfer.fsckObjects=true fetch --no-tags --depth=1 \
+            https://gitlab.com/fdroid/fdroidserver.git "$FDROIDSERVER_SHA"
+          git -C "$FDROIDSERVER" checkout --detach "$FDROIDSERVER_SHA"
+          echo "$FDROIDSERVER" >> "$GITHUB_PATH"
+          echo "PYTHONPATH=$FDROIDSERVER:$FDROIDSERVER/examples" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: inputs.submission_plan
         with:
@@ -104,18 +89,19 @@ jobs:
           YAML
           echo "FDROID_SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "F-Droid source commit: $SOURCE_SHA"
-          # fdroidserver 2.4.5 reads SOURCE_DATE_EPOCH before it checks out sources.
           git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git fdroid-ci/build/de.circle_dev.flux_news
           git -C fdroid-ci/build/de.circle_dev.flux_news checkout --detach "$SOURCE_SHA"
           git -C fdroid-ci/build/de.circle_dev.flux_news log -1 --format=%ct | grep -Eq '^[0-9]+$'
           printf "sdk_path: '%s'\n" "${ANDROID_HOME}" > fdroid-ci/config.yml
-          printf "gradle: '%s'\n" "$(command -v gradle)" >> fdroid-ci/config.yml
+          printf "gradle: '%s'\n" "$(command -v gradlew-fdroid)" >> fdroid-ci/config.yml
           cat >> fdroid-ci/config.yml <<'YAML'
           categories:
             - Internet
             - News
             - Reading
           YAML
+          chmod 0600 fdroid-ci/config.yml
+          chown -R vagrant fdroid-ci
       - name: Validate F-Droid YAML and native build selection
         working-directory: fdroid-ci
         env:
@@ -150,21 +136,35 @@ jobs:
           assert len(data["AllowedAPKSigningKeys"]) == 2
           print("F-Droid YAML and native build selection verified")
           PY
-      - name: Run full F-Droid lint
-        working-directory: fdroid-ci
-        run: fdroid lint de.circle_dev.flux_news
-      - name: Scan native source with a blocking exit status
+      - name: Check canonical F-Droid metadata and run full lint
         working-directory: fdroid-ci
         run: |
-          set -euo pipefail
-          source ../Build/versions/android.properties
-          fdroid scanner --verbose --exit-code "de.circle_dev.flux_news:${BUILD_NUMBER}" 2>&1 | tee fdroid-scanner.log
+          metadata=metadata/de.circle_dev.flux_news.yml
+          original="$(mktemp)"
+          cp "$metadata" "$original"
+          fdroid rewritemeta de.circle_dev.flux_news
+          if ! cmp -s "$original" "$metadata"; then
+            diff -u "$original" "$metadata" || true
+            cp "$original" "$metadata"
+            exit 1
+          fi
+          rm "$original"
+          chown vagrant "$metadata"
+          fdroid lint de.circle_dev.flux_news
       - name: Build using fdroidserver recipe
         working-directory: fdroid-ci
         run: |
           set -euo pipefail
           source ../Build/versions/android.properties
-          fdroid build --verbose --test --stop --no-tarball "de.circle_dev.flux_news:${BUILD_NUMBER}" 2>&1 | tee fdroid-build.log
+          app="de.circle_dev.flux_news:${BUILD_NUMBER}"
+          version="$(sed -nE 's#^distributionUrl=https\\://services\.gradle\.org/distributions/gradle-([0-9]+\.[0-9]+\.[0-9]+)-bin\.zip$#\1#p' ../android/gradle/wrapper/gradle-wrapper.properties)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          (cd build/de.circle_dev.flux_news/android && runuser -u vagrant -- gradlew-fdroid --version) | grep -Fx "Gradle $version"
+          runuser -u vagrant -- "$FDROIDSERVER/fdroid" fetchsrclibs --verbose "$app"
+          # Like fdroiddata CI, let --on-server execute the recipe's sudo block and remove sudo
+          # before the build. This runs only inside the disposable buildserver container.
+          runuser -u vagrant -- env -u CI "$FDROIDSERVER/fdroid" build \
+            --verbose --test --stop --refresh-scanner --on-server --no-tarball "$app" 2>&1 | tee fdroid-build.log
           if grep -Eq '([1-9][0-9]* build[s]? failed|Could not build app|Traceback \(most recent call last\))' fdroid-build.log; then
             echo "::error::fdroidserver reported a build failure despite its exit status"
             exit 1
@@ -176,7 +176,7 @@ jobs:
             find tmp -maxdepth 1 -type f -name '*.apk' -print || true
             exit 1
           fi
-          package_line="$("${ANDROID_HOME}/build-tools/37.0.0/aapt" dump badging "${apk}" | grep '^package:')"
+          package_line="$("${ANDROID_HOME}/build-tools/31.0.0/aapt" dump badging "${apk}" | grep '^package:')"
           if [[ "${package_line}" != *"name='de.circle_dev.flux_news'"* || "${package_line}" != *"versionCode='${BUILD_NUMBER}'"* || "${package_line}" != *"versionName='${VERSION_NAME}'"* ]]; then
             echo "::error::Unexpected F-Droid APK identity: ${package_line}"
             exit 1
@@ -189,6 +189,15 @@ jobs:
           done
           sha256sum "${apk}"
           echo "Validated F-Droid test APK: ${package_line}"
+      - name: Scan native source with a blocking exit status
+        working-directory: fdroid-ci
+        run: |
+          set -euo pipefail
+          source ../Build/versions/android.properties
+          # The build already ran its own scanner. The standalone scanner also needs
+          # its prebuild commands to see Rust installed by the recipe's sudo block.
+          runuser -u vagrant -- "$FDROIDSERVER/fdroid" scanner --verbose --exit-code \
+            "de.circle_dev.flux_news:${BUILD_NUMBER}" 2>&1 | tee fdroid-scanner.log
       - name: Upload F-Droid diagnostic output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

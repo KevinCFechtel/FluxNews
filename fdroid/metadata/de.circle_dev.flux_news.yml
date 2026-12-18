@@ -2879,33 +2879,31 @@ Builds:
         --dart-define=cronetHttpNoPlay=true
     ndk: r28c
 
-
   # Native Flux source-build candidate.
-  # Gradle orchestrates Rust/UniFFI once; fdroidserver handles the APK output.
   - versionName: 3.0.0
     versionCode: 2026101801
     commit: FLUX_NATIVE_COMMIT
     subdir: android
     submodules: true
-    rm:
-      - Archived/Flutter
     sudo:
       - apt-get update
-      - apt-get install -y rustup
+      - apt-get install -y --no-install-recommends build-essential rustup
     gradle:
       - production
     output: app/build/outputs/apk/production/release/app-production-release-unsigned.apk
     srclibs:
       - reproducible-apk-tools@dc069dc4cddf6ab5162f3ed3be1bc8a14711273f
+    rm:
+      - Archived/Flutter
     prebuild:
       - rustup default 1.99.1
+      - rustc --version | grep -F 'rustc 1.99.1 '
       - rustup target add aarch64-linux-android x86_64-linux-android armv7-linux-androideabi
+    ndk: 29.0.14206865
     gradleprops:
       - fluxBuildVersionCode=2026101801
       - fluxBuildVersionName=3.0.0
       - fluxAndroidIncludeArmv7=1
-    ndk: 29.0.14206865
-    # Match apksigner's 0xd935 padding before F-Droid replays the developer signature.
     postbuild:
       - python3 "$$reproducible-apk-tools$$/zipalign.py" --page-size 16 --pad-like-apksigner
         --replace "$$OUT$$" "$$OUT$$.aligned"

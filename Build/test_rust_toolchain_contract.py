@@ -89,10 +89,15 @@ class RustToolchainContractTests(unittest.TestCase):
             "android.yml": 1,
             "apple.yml": 2,
             "dependency-security.yml": 1,
-            "fdroid-native.yml": 1,
             "release.yml": 4,
             "rust.yml": 1,
         })
+        # The F-Droid buildserver installs Rust via the reviewed recipe, not an Action.
+        recipe = (ROOT / "fdroid/metadata/de.circle_dev.flux_news.yml").read_text().split(
+            "  # Native Flux source-build candidate.\n", 1,
+        )[1]
+        self.assertIn(f"      - rustup default {COMPILER}\n", recipe)
+        self.assertIn(f"      - rustc --version | grep -F 'rustc {COMPILER} '\n", recipe)
 
     def test_sha_only_update_keeps_compiler(self):
         self.assertEqual(violations(FIXTURE.replace("a" * 40, "b" * 40)), [])

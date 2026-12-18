@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import sleep
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -320,7 +321,7 @@ class DataRepo:
                              "UPSTREAM_URL": self.upstream_url, "UPSTREAM_REF": f"refs/heads/{TARGET}",
                              "EXPECTED_UPSTREAM": self.upstream, "UPSTREAM_MOVED": str(upstream_moved),
                          })
-            except subprocess.CalledProcessError:
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 if upstream_moved.is_file():
                     raise UpstreamAdvanced("Official upstream advanced during the push handshake") from None
                 raise
@@ -400,6 +401,31 @@ def publish(repo, lab, prepared, release, *, mode, iid, signatures, validated_me
             repo.refresh_upstream()
 
 
+def push_and_confirm(repo, lab, branch, commit, expected_head, release, token, *, iid, options=()):
+    try:
+        repo.push(branch, commit, expected_head, token, options=options)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        # GitLab may already have the commit, even if the client lost the response.
+        print("GitLab push returned an uncertain result; checking the branch and merge request.", flush=True)
+
+    # GitLab can publish the merge request after the ref has already moved.
+    # Only read during this window, and accept exactly the commit we validated.
+    for attempt in range(7):
+        head = repo.remote_sha(repo.fork_url, branch)
+        mr = lab.get_mr(iid) if iid else lab.find_duplicate(branch, release)
+        mr_head = lab.verify_mr(mr, iid or mr["iid"], branch, release) if mr else None
+        if head == commit and mr_head == commit:
+            return mr["iid"]
+        require(
+            head in (expected_head, commit) and mr_head in (None, expected_head, commit),
+            "GitLab branch or merge request moved unexpectedly after the push; inspect GitLab before retrying",
+        )
+        if attempt < 6:
+            sleep(15)
+    raise ValueError("GitLab did not confirm the pushed commit on both the branch and merge request; "
+                     "inspect GitLab before retrying")
+
+
 def publish_snapshot(repo, lab, plan, files, release, token):
     mode, branch, head, iid = (plan[key] for key in ("mode", "branch", "head", "mr"))
     require(mode in {"submit", "update"} and (mode != "update" or (iid and head)),
@@ -415,12 +441,8 @@ def publish_snapshot(repo, lab, plan, files, release, token):
         lab.verify_unused_branch(branch)
         commit = repo.commit(repo.build_tree(files), None, release)
         repo.check_upstream()
-        repo.push(branch, commit, None, token, options=lab.creation_options(release, plan["first_native"]))
-        created = lab.find_duplicate(branch, release)
-        require(created, f"GitLab has not reported the MR for {branch}; inspect the branch and MR state")
-        iid = created["iid"]
-        require(lab.verify_mr(created, iid, branch, release) == commit,
-                "The created merge request does not yet report the submitted commit; inspect it on GitLab")
+        iid = push_and_confirm(repo, lab, branch, commit, None, release, token, iid=None,
+                               options=lab.creation_options(release, plan["first_native"]))
         changed = set(plan["files"])
         message = "Created merge request"
     else:
@@ -430,7 +452,7 @@ def publish_snapshot(repo, lab, plan, files, release, token):
             all_changes = repo.changes(head, commit)
             repo.check_upstream()
             if all_changes or repo.git("merge-base", head, plan["upstream"]).decode().strip() != plan["upstream"]:
-                repo.push(branch, commit, head, token)
+                push_and_confirm(repo, lab, branch, commit, head, release, token, iid=iid)
                 changed = all_changes & plan["files"].keys()
                 message = "Updated merge request"
     summary(f"{message}: [!{iid}]({GITLAB}/{UPSTREAM}/-/merge_requests/{iid})\n\n"
