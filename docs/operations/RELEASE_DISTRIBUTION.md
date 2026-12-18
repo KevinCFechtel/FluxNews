@@ -123,6 +123,10 @@ existing secret values for recovery.
 - `.github/workflows/release.yml` retains its exact-candidate tests, RustSec and
   F-Droid/reproducibility gates. Only after those gates pass does its protected
   signing job receive the unsigned APK. Signing does not repeat the build.
+  Before the publication approval, a separate read-only job extracts the
+  developer signatures from that APK, applies them to the second F-Droid
+  build and checks the SHA-256 of the entire result. The publisher checks
+  that same digest before creating any tag.
 - Both signing jobs check out only the canonical `Build/sign-release-apk.sh`,
   install Java/Android build tools without Gradle caches, Rust, NDK or application
   builds, and inject the four secrets only into the signing step. They validate
@@ -132,7 +136,8 @@ existing secret values for recovery.
 - The release publisher also uses `release-testing`, so publication is an
   explicitly approved deployment for every platform. Depending on which jobs
   are awaiting approval, GitHub may require another approval after Android
-  signing. Validation-only dispatches neither sign nor publish.
+  signing and signature replay. Validation-only dispatches compare both
+  unsigned F-Droid builds and neither sign nor publish.
 - External Actions in all active workflows, including reusable release
   dependencies, are pinned to full commit SHAs, with their version tags retained
   as comments for reviewed Dependabot updates. Checkouts do not persist Git credentials;
@@ -346,9 +351,15 @@ Requirements:
 
 ### F-Droid GitHub Actions
 
-`.github/workflows/fdroid-native.yml` remains the blocking **pre-release**
-source-build check reused by `.github/workflows/release.yml`. The release
-workflow alone builds, signs and publishes the GitHub distribution APK.
+Before an Android release, `.github/workflows/release.yml` prepares the
+proposed YAML against the official `fdroiddata` metadata with the same
+generator used for submission. Both independent builds use that proposal
+and the pinned official buildserver via `.github/workflows/fdroid-native.yml`.
+Each must pass strict `rewritemeta`, lint, source scanning and APK identity
+checks; the unsigned APKs must match byte for byte. In `release` mode the
+developer signatures must also reproduce the exact signed APK on the second
+build before GitHub publication. The release workflow alone builds, signs
+and publishes the GitHub distribution APK.
 
 After publication, dispatch `.github/workflows/fdroid-submit.yml` on **`main`**
 in `KevinCFechtel/FluxNews`. Set `release_tag` to the immutable published

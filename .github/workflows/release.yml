@@ -125,20 +125,44 @@ jobs:
         run: rustc --version | grep -F 'rustc 1.99.1 '
       - run: ./android/Build/test.sh
 
-  fdroid:
+  prepare-fdroid:
     if: ${{ inputs.scope == 'android' || inputs.scope == 'all' }}
     needs: preflight
-    uses: ./.github/workflows/fdroid-native.yml
-    with: {source_sha: "${{ needs.preflight.outputs.sha }}"}
-  fdroid-repeat:
-    if: "${{ inputs.mode == 'release' && (inputs.scope == 'android' || inputs.scope == 'all') }}"
-    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - name: Prepare the submission metadata against official fdroiddata
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ needs.preflight.outputs.android_code }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'PyYAML==6.0.3'
+          "$RUNNER_TEMP/fdroid/bin/python" fdroid/submit_native.py prepare-candidate "$RUNNER_TEMP/submission" \
+            --version "$VERSION_NAME" --version-code "$VERSION_CODE" --source-sha "$SOURCE_SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fdroid-submission-plan
+          path: ${{ runner.temp }}/submission/
+          if-no-files-found: error
+          retention-days: 7
+  fdroid:
+    needs: [preflight, prepare-fdroid]
     uses: ./.github/workflows/fdroid-native.yml
     with:
-      source_sha: "${{ needs.preflight.outputs.sha }}"
+      source_sha: ${{ needs.preflight.outputs.sha }}
+      submission_plan: true
+  fdroid-repeat:
+    needs: [preflight, prepare-fdroid]
+    uses: ./.github/workflows/fdroid-native.yml
+    with:
+      source_sha: ${{ needs.preflight.outputs.sha }}
       artifact_name: fdroid-native-repeat
+      submission_plan: true
   compare:
-    if: "${{ inputs.mode == 'release' && (inputs.scope == 'android' || inputs.scope == 'all') }}"
     needs: [fdroid, fdroid-repeat]
     runs-on: ubuntu-24.04
     steps:
@@ -189,9 +213,39 @@ jobs:
           name: flux-android-signed
           path: dist/android/github/*
           if-no-files-found: error
+  replay-android:
+    needs: [preflight, fdroid-repeat, sign-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      apk_sha256: ${{ steps.replay.outputs.apk_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: flux-android-signed, path: "${{ runner.temp }}/signed"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with: {name: fdroid-native-repeat, path: "${{ runner.temp }}/rebuilt"}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with: {packages: "build-tools;37.0.0"}
+      - name: Replay developer signatures onto the independent F-Droid build
+        id: replay
+        env:
+          SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ needs.preflight.outputs.android_code }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install 'fdroidserver==2.4.5' 'apksigcopier==1.1.1' 'PyYAML==6.0.3'
+          export PATH="$RUNNER_TEMP/fdroid/bin:$PATH"
+          python fdroid/submit_native.py compare-candidate "$RUNNER_TEMP/signed" \
+            --version "$VERSION_NAME" --version-code "$VERSION_CODE" --source-sha "$SOURCE_SHA" \
+            --unsigned "$RUNNER_TEMP/rebuilt/tmp/de.circle_dev.flux_news_${VERSION_CODE}.apk"
   publish:
-    if: "${{ always() && !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && needs.security.result == 'success' && needs.rust.result == 'success' && (inputs.scope != 'android' && inputs.scope != 'all' || needs.android-tests.result == 'success' && needs.sign-android.result == 'success') && (inputs.scope != 'ios' && inputs.scope != 'all' || needs.ios.result == 'success') && (inputs.scope != 'macos' && inputs.scope != 'all' || needs.macos.result == 'success') }}"
-    needs: [preflight, security, rust, android-tests, ios, macos, fdroid, fdroid-repeat, compare, sign-android]
+    if: "${{ always() && !cancelled() && inputs.mode == 'release' && needs.preflight.result == 'success' && needs.security.result == 'success' && needs.rust.result == 'success' && (inputs.scope != 'android' && inputs.scope != 'all' || needs.android-tests.result == 'success' && needs.sign-android.result == 'success' && needs.replay-android.result == 'success') && (inputs.scope != 'ios' && inputs.scope != 'all' || needs.ios.result == 'success') && (inputs.scope != 'macos' && inputs.scope != 'all' || needs.macos.result == 'success') }}"
+    needs: [preflight, security, rust, android-tests, ios, macos, sign-android, replay-android]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release-testing
@@ -208,6 +262,7 @@ jobs:
           SHA: ${{ needs.preflight.outputs.sha }}
           SCOPE: ${{ inputs.scope }}
           VERSION: ${{ inputs.version_name }}
+          VERIFIED_APK_SHA256: ${{ needs.replay-android.outputs.apk_sha256 }}
         run: |
           set -euo pipefail
           if [[ "$SCOPE" == all ]]; then
@@ -243,14 +298,16 @@ jobs:
           trap report_partial_promotion EXIT
           {
             printf '# FluxNews %s (%s)\n\nSource: %s\n\n' "$VERSION" "$SCOPE" "$SHA"
-            [[ "$SCOPE" != android && "$SCOPE" != all ]] || printf '## Android\n\nSigned APK. F-Droid scanner/source build and reproducibility passed. No automatic F-Droid submission.\n\n'
+            [[ "$SCOPE" != android && "$SCOPE" != all ]] || printf '## Android\n\nSigned APK. The F-Droid source scan, source build and byte-exact developer signature replay passed in GitHub Actions. No automatic F-Droid submission.\n\n'
             [[ "$SCOPE" != ios && "$SCOPE" != all ]] || printf '## iOS / iPadOS\n\nTest gate passed; distribution remains manual. No IPA attached.\n\n'
             [[ "$SCOPE" != macos && "$SCOPE" != all ]] || printf '## macOS\n\nTest gate passed; distribution remains manual. No PKG attached.\n\n'
           } > RELEASE_NOTES.md
           if [[ "$SCOPE" == android || "$SCOPE" == all ]]; then
             shopt -s nullglob
-            assets=(artifacts/*.apk artifacts/SHA256SUMS)
-            [[ ${#assets[@]} -eq 2 ]] || exit 1
+            apks=(artifacts/*.apk)
+            [[ ${#apks[@]} -eq 1 && -s artifacts/SHA256SUMS && "$VERIFIED_APK_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$VERIFIED_APK_SHA256" "${apks[0]}" | sha256sum --check -
+            assets=("${apks[0]}" artifacts/SHA256SUMS)
           else
             assets=()
           fi

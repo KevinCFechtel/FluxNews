@@ -117,8 +117,8 @@ for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
 
 jobs = job_blocks(RELEASE)
 required_jobs = {
-    "preflight", "rust", "ios", "macos", "android-tests", "fdroid",
-    "fdroid-repeat", "compare", "sign-android", "publish", "security",
+    "preflight", "rust", "ios", "macos", "android-tests", "prepare-fdroid", "fdroid",
+    "fdroid-repeat", "compare", "sign-android", "replay-android", "publish", "security",
 }
 require(required_jobs <= jobs.keys(), f"missing jobs: {sorted(required_jobs - jobs.keys())}")
 
@@ -144,19 +144,25 @@ require("source_sha: ${{ needs.preflight.outputs.sha }}" in jobs["security"],
 require("base_sha:" not in jobs["security"], "Release audit must not grandfather existing findings")
 require("if:" not in jobs["security"], "Release security audit must run for every platform/mode")
 
-for platform, job_id in (("ios", "ios"), ("macos", "macos"), ("android", "android-tests")):
+for platform, job_id in (("ios", "ios"), ("macos", "macos"), ("android", "android-tests"),
+                         ("android", "prepare-fdroid")):
     block = jobs[job_id]
     require(f"inputs.scope == '{platform}'" in block and "inputs.scope == 'all'" in block,
             f"{job_id} must be selected only by its scope or all")
 
+require("fdroid/submit_native.py prepare-candidate" in jobs["prepare-fdroid"]
+        and "name: fdroid-submission-plan" in jobs["prepare-fdroid"],
+        "release must prepare the submission metadata before building")
 for job_id in ("fdroid", "fdroid-repeat"):
     block = jobs[job_id]
+    require("needs: [preflight, prepare-fdroid]" in block and "submission_plan: true" in block,
+            f"{job_id} must build the prepared submission metadata")
     require("uses: ./.github/workflows/fdroid-native.yml" in block,
             f"{job_id} must reuse fdroid-native.yml")
     require("needs.preflight.outputs.sha" in block,
             f"{job_id} must build the preflight SHA")
-require("inputs.mode == 'release'" in jobs["fdroid-repeat"],
-        "repeat F-Droid build must run only in release mode")
+require("inputs.mode" not in jobs["fdroid-repeat"] + jobs["compare"],
+        "both modes must compare two F-Droid builds")
 require("artifact_name: fdroid-native-repeat" in jobs["fdroid-repeat"],
         "repeat F-Droid build needs a distinct artifact")
 require("needs: [fdroid, fdroid-repeat]" in jobs["compare"],
@@ -174,7 +180,15 @@ require("Build/sign-release-apk.sh" in sign, "signer must call the canonical sig
 require("needs: [preflight, security," in sign, "Signer must depend on strict security result")
 require_isolated_signer(sign, "release signer", "${{ needs.preflight.outputs.sha }}")
 require(RELEASE.count("secrets.") == sign.count("secrets."),
-        "release signing secrets must not be referenced by build or publishing jobs")
+         "release signing secrets must not be referenced by build or publishing jobs")
+
+replay = jobs["replay-android"]
+require("needs: [preflight, fdroid-repeat, sign-android]" in replay
+        and "name: flux-android-signed" in replay and "name: fdroid-native-repeat" in replay
+        and "fdroid/submit_native.py compare-candidate" in replay and "apk_sha256:" in replay,
+        "release replay must verify the signed candidate against the independent F-Droid APK")
+require("environment:" not in replay and "secrets." not in replay,
+        "release replay requires no private signing or publication credentials")
 
 diagnostic_jobs = job_blocks(DIAGNOSTIC)
 require(set(diagnostic_jobs) == {"build", "sign"},
@@ -218,9 +232,12 @@ require(RELEASE.count("contents: write") == 1,
         "contents:write must be restricted to exactly one job")
 for gate in ("needs.preflight.result == 'success'", "needs.security.result == 'success'", "needs.rust.result == 'success'",
              "needs.android-tests.result == 'success'", "needs.sign-android.result == 'success'",
+             "needs.replay-android.result == 'success'",
              "needs.ios.result == 'success'", "needs.macos.result == 'success'"):
     require(gate in publish, f"publisher is missing selective gate: {gate}")
 require("needs: [preflight, security," in publish, "Publisher must depend on strict security result")
+require("needs.replay-android.outputs.apk_sha256" in publish and "sha256sum --check -" in publish,
+        "publisher must upload the exact APK verified by the signature replay")
 
 ci_jobs = job_blocks(CI)
 require("security" in ci_jobs and "security]" in ci_jobs["gate"],
