@@ -27,7 +27,7 @@ jobs:
           }
           download 17206727204 build 036906975a622c10dc6519c6086315edc0dd1ae04b0424fb9ec3b8c30d83adcb
           download 17204033646 plan 9fefd83d56f080e519ec1e52b6280340c70a3da67d3ec581f080683b14c50cb3
-          download 17204322293 signed d4e116c1e4dc065b143e28f76d8416f25354a7adbe54899d72
+          download 17204322293 signed d4e116c1e4dc065b143e28f76d8416f25354a7ddbb28709539a7adbe54899d72
       - name: Set up the F-Droid alignment and signature replay tools
         run: |
           git init "$RUNNER_TEMP/reproducible-apk-tools"
