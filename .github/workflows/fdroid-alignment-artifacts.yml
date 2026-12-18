@@ -1,0 +1,96 @@
+name: F-Droid APK alignment artifact proof
+
+on:
+  push:
+    branches: [diagnose/fdroid-apk-alignment]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: {persist-credentials: false}
+      - name: Fetch and verify the three existing artifact ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          download() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "$2.zip"
+            printf '%s  %s.zip\n' "$3" "$2" | sha256sum --check -
+            unzip -q "$2.zip" -d "$2"
+          }
+          download 17206727204 build 036906975a622c10dc6519c6086315edc0dd1ae04b0424fb9ec3b8c30d83adcb
+          download 17204033646 plan 9fefd83d56f080e519ec1e52b6280340c70a3da67d3ec581f080683b14c50cb3
+          download 17204322293 signed d4e116c1e4dc065b143e28f76d8416f25354a7ddbb28709539a7adbe54899d72
+      - name: Set up the F-Droid alignment and signature replay tools
+        run: |
+          git init "$RUNNER_TEMP/reproducible-apk-tools"
+          git -C "$RUNNER_TEMP/reproducible-apk-tools" fetch --no-tags --depth=1 \
+            https://gitlab.com/fdroid/reproducible-apk-tools.git dc069dc4cddf6ab5162f3ed3be1bc8a14711273f
+          git -C "$RUNNER_TEMP/reproducible-apk-tools" checkout --detach FETCH_HEAD
+          [[ "$(git -C "$RUNNER_TEMP/reproducible-apk-tools" rev-parse HEAD)" == dc069dc4cddf6ab5162f3ed3be1bc8a14711273f ]]
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install 'apksigcopier==1.1.1' 'PyYAML==6.0.3'
+      - name: Reproduce the failure, normalize APK alignment, and verify exact bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: fdroid
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          from submission_release import (
+              Release, digest, resolve_release, signature_files,
+              verify_checksums, verify_reproducibility,
+          )
+          from submit_native import METADATA, file_digests
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          release = resolve_release("android/v3.0.0")
+          plan_dir = root / "plan"
+          plan = json.loads((plan_dir / "plan.json").read_text())
+          assert Release(**plan["release"]) == release
+          assert plan["files"] == file_digests({
+              METADATA: (plan_dir / METADATA).read_bytes(),
+              **signature_files(release, plan_dir),
+          })
+          signed, = (root / "signed").rglob(release.apk_name)
+          verify_checksums(release, signed, signed.with_name("SHA256SUMS"))
+          unsigned, = (root / "build").rglob(f"de.circle_dev.flux_news_{release.code}.apk")
+          print(f"Unsigned SHA-256: {digest(unsigned)}")
+          print(f"Published SHA-256: {digest(signed)}")
+
+          baseline = root / "baseline.apk"
+          try:
+              verify_reproducibility(release, plan_dir, unsigned, baseline)
+          except ValueError as error:
+              assert "differs from the immutable developer APK" in str(error)
+              print(f"Original replay SHA-256: {digest(baseline)}")
+          else:
+              raise AssertionError("Expected the original replay to differ")
+
+          aligned = root / "aligned.apk"
+          subprocess.run([
+              sys.executable, root / "reproducible-apk-tools/zipalign.py",
+              "--page-size", "16", "--pad-like-apksigner", "--replace", unsigned, aligned,
+          ], check=True)
+          replayed = root / "replayed.apk"
+          try:
+              verify_reproducibility(release, plan_dir, aligned, replayed)
+          finally:
+              if replayed.is_file():
+                  print(f"Aligned replay SHA-256: {digest(replayed)}")
+                  subprocess.run(["cmp", signed, replayed])
+          subprocess.run(["cmp", signed, replayed], check=True)
+          print("Exact SHA-256 and byte-for-byte match with the immutable published APK.")
+          PY
