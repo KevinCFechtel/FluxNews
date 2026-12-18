@@ -1,7 +1,7 @@
 """Verify Android release artifacts and replay their F-Droid signatures."""
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 import os
@@ -41,8 +41,9 @@ def digest(path):
 
 
 def inputs(tag, mode, iid):
-    match = re.fullmatch(rf"(android/)?v({VERSION_PATTERN})", tag)
-    require(match, "release_tag must be android/vX.Y.Z or vX.Y.Z")
+    match = re.fullmatch(rf"(android/)?v({VERSION_PATTERN})(?:-build\.([1-9][0-9]{{0,9}}))?", tag)
+    require(match and (not match[3] or match[1] and int(match[3]) <= 2100000000),
+            "release_tag must be android/vX.Y.Z, android/vX.Y.Z-build.<versionCode>, or vX.Y.Z")
     require(mode in {"validate", "submit", "update"}, "Unknown submission mode")
     require(
         re.fullmatch(r"[1-9][0-9]{0,9}", iid) if mode == "update" else iid == "",
@@ -56,6 +57,7 @@ class Candidate:
     version: str
     code: int
     sha: str
+    android_revision: bool = field(default=False, kw_only=True)
 
     @property
     def apk_name(self):
@@ -100,7 +102,9 @@ def resolve_release(tag):
     )
     sha = sources[0]
     require(data["target_commitish"] == sha, "Release target differs from the declared source SHA")
-    for ref in dict.fromkeys((tag, f"android/v{version}")):
+    base_android_tag = f"android/v{version}"
+    android_tag = tag if scope == "android" else base_android_tag
+    for ref in dict.fromkeys((tag, android_tag)):
         target = github(f"git/ref/tags/{ref}")
         require(
             target["ref"] == f"refs/tags/{ref}" and target["object"]["type"] == "commit"
@@ -111,6 +115,10 @@ def resolve_release(tag):
         github(f"contents/Build/versions/android.properties?ref={sha}", raw=True)
     )
     require(source_version == version, "Release tag disagrees with the source Android version")
+    android_revision = android_tag != base_android_tag
+    if android_revision:
+        require(android_tag == f"{base_android_tag}-build.{code}",
+                "Android revision tag disagrees with the source versionCode")
     names = [f"FluxNews-{version}-{code}-developer.apk", "SHA256SUMS"]
     assets = data["assets"]
     require(
@@ -120,7 +128,8 @@ def resolve_release(tag):
         "Expected exactly the developer APK and SHA256SUMS from the release workflow",
     )
     hashes = {asset["name"]: asset["digest"].removeprefix("sha256:") for asset in assets}
-    return Release(version, code, sha, tag, data["id"], hashes[names[0]], hashes[names[1]])
+    return Release(version, code, sha, tag, data["id"], hashes[names[0]], hashes[names[1]],
+                   android_revision=android_revision)
 
 
 def verify_apk_checksum(candidate, apk, sums):

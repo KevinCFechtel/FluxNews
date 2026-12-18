@@ -63,4 +63,35 @@ check_failure "Missing platform version file" bash "$fixture/Build/release.sh" i
 printf 'VERSION_NAME=3.4.6\n' > "$fixture/Build/versions/ios.properties"
 check_failure "Missing version code or name in platform version file" bash "$fixture/Build/release.sh" ios
 
+# Exercise tag selection with an original release and a subsequent build revision.
+candidate_check() (
+  cd "$fixture"
+  bash "$ROOT/Build/check-release-candidate.sh" "$@"
+)
+printf 'VERSION_NAME=3.4.6\nBUILD_NUMBER=2026101803\n' > "$fixture/Build/versions/ios.properties"
+git init -q --initial-branch=main "$fixture"
+git -C "$fixture" config user.email "fixture@example.org"
+git -C "$fixture" config user.name "Release fixture"
+git -C "$fixture" add Build/versions
+git -C "$fixture" commit -qm "Initial release"
+base="$(git -C "$fixture" rev-parse HEAD)"
+git -C "$fixture" tag android/v3.4.5
+printf 'VERSION_NAME=3.4.5\nBUILD_NUMBER=2026101901\n' > "$fixture/Build/versions/android.properties"
+git -C "$fixture" commit -qam "Android build revision"
+revision="$(git -C "$fixture" rev-parse HEAD)"
+git init -q --bare "$tmp/origin.git"
+git -C "$fixture" remote add origin "$tmp/origin.git"
+git -C "$fixture" push -q origin main
+check_failure "Missing base Android tag" candidate_check android 3.4.5 "$revision" release true
+git -C "$fixture" push -q origin refs/tags/android/v3.4.5
+
+check_failure "Existing immutable tag(s): android/v3.4.5" candidate_check android 3.4.5 "$revision" release
+check_failure "versionCode must exceed 2026101802" candidate_check android 3.4.5 "$base" validate true
+check_failure "require scope android" candidate_check all 3.4.5 "$revision" validate true
+candidate_check android 3.4.5 "$revision" release true > "$tmp/out"
+grep -Fx "tag=android/v3.4.5-build.2026101901" "$tmp/out"
+git -C "$fixture" tag android/v3.4.5-build.2026101901 "$revision"
+git -C "$fixture" push -q origin refs/tags/android/v3.4.5-build.2026101901
+check_failure "versionCode must exceed 2026101901" candidate_check android 3.4.5 "$revision" release true
+
 echo "Release CLI argument contract: PASS"

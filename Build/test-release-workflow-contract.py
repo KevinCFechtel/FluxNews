@@ -127,7 +127,12 @@ require(re.search(r"options:\s*\[android,\s*ios,\s*macos,\s*all\]", RELEASE) is 
 require(re.search(r"options:\s*\[validate,\s*release\]", RELEASE) is not None,
         "mode choices must be validate/release")
 require("bash Build/check-release-candidate.sh" in jobs["preflight"],
-        "preflight must call the candidate checker")
+         "preflight must call the candidate checker")
+require("ANDROID_REVISION: ${{ inputs.android_revision }}" in jobs["preflight"]
+        and '"$MODE" "$ANDROID_REVISION"' in jobs["preflight"]
+        and "tag: ${{ steps.check.outputs.tag }}" in jobs["preflight"]
+        and "group: flux-release-${{ inputs.version_name }}" in RELEASE,
+        "revision preflight must choose the tag, with releases of the same version serialized")
 require("refs/heads/main" in jobs["preflight"],
         "release dispatch must be guarded to main")
 require('"$GITHUB_REPOSITORY" != KevinCFechtel/FluxNews' in jobs["preflight"],
@@ -164,7 +169,9 @@ for job_id in ("fdroid", "fdroid-repeat"):
 require("inputs.mode" not in jobs["fdroid-repeat"] + jobs["compare"],
         "both modes must compare two F-Droid builds")
 require("artifact_name: fdroid-native-repeat" in jobs["fdroid-repeat"],
-        "repeat F-Droid build needs a distinct artifact")
+         "repeat F-Droid build needs a distinct artifact")
+require("independent_workdir: true" in jobs["fdroid-repeat"],
+        "the repeat F-Droid build must use a different absolute path")
 require("needs: [fdroid, fdroid-repeat]" in jobs["compare"],
         "reproducibility comparison must depend on both F-Droid builds")
 require("cmp --" in jobs["compare"], "reproducibility gate must compare APK bytes")
@@ -272,8 +279,8 @@ for forbidden in ("continue-on-error", "pull_request_target", "--ignore", "|| tr
 
 exact_all_tags = 'tags=("android/v$VERSION" "ios/v$VERSION" "macos/v$VERSION" "v$VERSION")'
 require(exact_all_tags in publish, "all scope must create exactly the four documented tags")
-require('tags=("$SCOPE/v$VERSION")' in publish,
-        "single-platform scopes must use platform/vX.Y.Z tags")
+require("RELEASE_TAG: ${{ needs.preflight.outputs.tag }}" in publish and 'tags=("$tag")' in publish,
+        "the publisher must use the tag selected by candidate preflight for single-platform releases")
 require(publish.count("gh release create") == 1 and RELEASE.count("gh release create") == 1,
         "there must be exactly one GitHub Release creation path")
 for marker in ('git/refs', "gh release create"):
@@ -356,7 +363,8 @@ require("fdroid-submit.yml" in CONTRACT_CI and "test_submit_native.py" in CONTRA
 
 require("[0-9a-f]{40}" in CANDIDATE, "candidate checker must require a full SHA")
 require("git merge-base --is-ancestor" in CANDIDATE, "candidate SHA must be reachable from main")
-for tag in ('"android/v$version"', '"ios/v$version"', '"macos/v$version"', '"v$version"'):
+for tag in ('"android/v$version"', '"ios/v$version"', '"macos/v$version"', '"v$version"',
+            '"$base_tag-build.$android_code"'):
     require(tag in CANDIDATE, f"candidate checker is missing tag {tag}")
 require("Partial combined release state detected" in CANDIDATE,
         "candidate checker must identify partial combined promotion state")
