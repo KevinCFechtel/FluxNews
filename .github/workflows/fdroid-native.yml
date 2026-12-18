@@ -73,7 +73,7 @@ jobs:
           SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
           set -euo pipefail
-          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" == "$SOURCE_SHA" ]]
           if [[ "$SUBMISSION_PLAN" == true ]]; then
             mkdir fdroid-ci
             cp -R "$RUNNER_TEMP/submission/metadata" fdroid-ci/
