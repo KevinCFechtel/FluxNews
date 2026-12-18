@@ -79,6 +79,23 @@ class Metadata:
         index = self.field_span("Builds")[1]
         return self.text[:index] + "\n" + recipe.strip("\n") + "\n" + self.text[index:]
 
+    def native_build_text(self, release):
+        build_identity(self.data["Builds"][-1], release)
+        key, builds = self.nodes["Builds"]
+        require(len(builds.value) > 1, "Missing historical builds before the native build")
+        start = self.line_end(builds.value[-2])
+        history = self.text[key.start_mark.index:start]
+        fields = {}
+        for field, value in builds.value[-1].value:
+            end = self.line_end(value)
+            # Include the whitespace and comments that introduce this field.
+            fields[field.value] = self.text[start:end]
+            start = end
+        end = min((key.start_mark.index for key, _ in self.nodes.values()
+                   if key.start_mark.index >= start), default=len(self.text))
+        fields[None] = self.text[start:end]
+        return history, fields
+
     def edit(self, changes):
         text = self.text
         spans = []
@@ -119,6 +136,7 @@ def changed_fields(before, after):
 
 def carry_review_edits(upstream, base, branch, previous, desired, release):
     build = branch.build(release.code)
+    previous = previous.build(release.code)
     build_identity(build, release)
     build_identity(previous, release)
     require(
@@ -135,16 +153,40 @@ def carry_review_edits(upstream, base, branch, previous, desired, release):
     for key in changed_fields(previous, build):
         require(build.get(key, MISSING) == desired.get(key, MISSING),
                 f"Merge request changed recipe field {key!r}; incorporate the review edit on main first")
-    changes = changed_fields(base.data, branch.data) - ({"Builds"} | CURRENT | POLICY)
+    structural = {"Builds"} | CURRENT | POLICY
+    changes = changed_fields(base.data, branch.data) - structural
+    changes |= {key for key in (base.nodes.keys() & branch.nodes.keys()) - structural
+                if base.field_text(key) != branch.field_text(key)}
     require(changes <= DISPLAY_FIELDS, "Merge request has unexpected application metadata changes")
     edits = {}
     for key in sorted(changes):
-        old, reviewed = base.data.get(key, MISSING), branch.data.get(key, MISSING)
-        new = upstream.data.get(key, MISSING)
+        old, reviewed, new = (
+            metadata.field_text(key) if key in metadata.nodes else ""
+            for metadata in (base, branch, upstream)
+        )
         require(new == old or new == reviewed, f"Upstream and review edits conflict on {key}")
         if new != reviewed:
-            edits[key] = "" if reviewed is MISSING else branch.field_text(key)
+            edits[key] = reviewed
     return edits
+
+
+def verify_reviewed_recipe_text(base, branch, previous, proposed, release):
+    history, reviewed = branch.native_build_text(release)
+    require(history == base.field_text("Builds"), "Merge request changes historical build metadata")
+    _, original = previous.native_build_text(release)
+    _, desired = proposed.native_build_text(release)
+    for key in changed_fields(original, reviewed):
+        require(
+            reviewed.get(key, MISSING) == desired.get(key, MISSING),
+            f"Merge request changed recipe text near {key or 'the end of the build'!r}; "
+            "incorporate the review edit on main first",
+        )
+    shared = original.keys() & reviewed.keys()
+    original_order = [key for key in original if key in shared]
+    reviewed_order = [key for key in reviewed if key in shared]
+    if original_order != reviewed_order:
+        require(reviewed_order == [key for key in desired if key in shared],
+                "Merge request reordered recipe fields; incorporate the review edit on main first")
 
 
 def extend_metadata(upstream, recipe, desired, release, *, review=None):
@@ -172,4 +214,6 @@ def extend_metadata(upstream, recipe, desired, release, *, review=None):
     result = Metadata(Metadata(upstream.edit(edits)).append_build(recipe))
     require(result.data["Builds"] == data["Builds"] + [desired],
             "Generated metadata differs from the approved recipe or changes historical builds")
+    if review:
+        verify_reviewed_recipe_text(*review, result, release)
     return result.text

@@ -371,7 +371,9 @@ wrapper. `fdroid build --on-server` installs the recipe's system dependencies
 in the disposable container. CI rejects any change that `fdroid rewritemeta`
 would make to the exact proposed YAML. For a maintainer-requested recipe fix, merge it
 to `main`, then dispatch `update` with the original tag and IID. Include any
-build-field fixes already made on the MR branch in the reviewed template.
+build-field fixes or text edits already made on the MR branch in the reviewed
+template. The update compares them with the last submission and blocks
+unincorporated edits, including recipe comments and field order.
 Compatible descriptive metadata edits are retained. The workflow applies the
 exact validated FluxNews files to the latest official upstream snapshot.
 Changes limited to recognized metadata or signatures of other apps, or regular

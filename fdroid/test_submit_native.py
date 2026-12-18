@@ -250,14 +250,14 @@ class MetadataTests(unittest.TestCase):
 
     def test_review_recipe_correction_and_new_upstream_edits(self):
         installed_tools = self.desired["sudo"][1]
-        reviewed_tools = installed_tools.replace("build-essential rustup", "build-essential cmake rustup")
+        reviewed_tools = installed_tools + " cmake"
         recipe = self.recipe.replace(installed_tools, reviewed_tools)
         desired = deepcopy(self.desired)
         desired["sudo"][1] = reviewed_tools
         branch_text = self.initial.replace(installed_tools, reviewed_tools)
         branch_text += "Summary: Maintainer correction\n"
         upstream = Metadata(METADATA_SOURCE.replace("maintainer-source", "updated-upstream-source").replace("commit: legacy", "commit: newer-history"))
-        review = (self.base, Metadata(branch_text), self.desired)
+        review = (self.base, Metadata(branch_text), Metadata(self.initial))
         result = extend_metadata(upstream, recipe, desired, RELEASE, review=review)
         self.assertIn("Summary: Maintainer correction", result)
         self.assertIn("commit: newer-history", result)
@@ -272,7 +272,34 @@ class MetadataTests(unittest.TestCase):
     def test_release_sha_cannot_be_substituted_in_review(self):
         altered = Metadata(self.initial.replace(SHA, HEAD))
         with self.assertRaisesRegex(ValueError, "immutable release"):
-            extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=(self.base, altered, self.desired))
+            extend_metadata(self.base, self.recipe, self.desired, RELEASE,
+                            review=(self.base, altered, Metadata(self.initial)))
+
+    def test_review_accepts_the_adopted_packages_and_comment_removals(self):
+        reviewed_tools = "apt-get install -y rustup gcc libc-dev"
+        self.assertIn(reviewed_tools, self.desired["sudo"])
+        old_recipe = self.recipe.replace(reviewed_tools, "apt-get install -y rustup")
+        old_recipe = old_recipe.replace("\n  - versionName:", "\n  # Build comment\n  - versionName:")
+        old_recipe = old_recipe.replace("    postbuild:", "    # Alignment comment\n    postbuild:")
+        old_build = deepcopy(self.desired)
+        old_build["sudo"][1] = "apt-get install -y rustup"
+        previous = Metadata(extend_metadata(self.base, old_recipe, old_build, RELEASE))
+        branch_text = previous.text.replace("  # Build comment\n", "").replace("    # Alignment comment\n", "")
+        branch = Metadata(branch_text.replace("apt-get install -y rustup\n", reviewed_tools + "\n"))
+        review = (self.base, branch, previous)
+        self.assertEqual(extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=review), self.initial)
+
+    def test_review_rejects_unadopted_text_edits(self):
+        previous = Metadata(self.initial)
+        for old, new, error in (
+            ("    postbuild:", "    # Maintainer note\n    postbuild:", "changed recipe text"),
+            ("    subdir: android", "    subdir: 'android'", "changed recipe text"),
+            ("  # Retain this historical comment", "  # Changed historical comment", "historical build metadata"),
+            ("RepoType: git", "RepoType: git  # External note", "unexpected application metadata"),
+        ):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, error):
+                branch = Metadata(self.initial.replace(old, new))
+                extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=(self.base, branch, previous))
 
 
 class GitLabTests(unittest.TestCase):
@@ -428,7 +455,7 @@ class GitLabTests(unittest.TestCase):
             repo.push(BRANCH, initial, None, "fake")
             self.assertEqual(repo.blob(initial, HISTORIC_SIGNATURE), b"old bytes")
             self.assertEqual(repo.blob(initial, PATH), SIGNATURES[PATH])
-            self.assertEqual(repo.review(initial, RELEASE, SIGNATURES)[2]["commit"], SHA)
+            self.assertEqual(repo.review(initial, RELEASE, SIGNATURES)[2].build(CODE)["commit"], SHA)
 
             later = repo.commit(tree, initial, RELEASE)
             repo.push(BRANCH, later, initial, "fake")

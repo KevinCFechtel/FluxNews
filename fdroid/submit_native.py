@@ -268,7 +268,7 @@ class DataRepo:
         return (
             Metadata(self.blob(base, METADATA).decode()),
             Metadata(self.blob(head, METADATA).decode()),
-            Metadata(self.blob(history, METADATA).decode()).build(release.code),
+            Metadata(self.blob(history, METADATA).decode()),
         )
 
     def build_tree(self, files):

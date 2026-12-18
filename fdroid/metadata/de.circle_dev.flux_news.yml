@@ -2887,7 +2887,7 @@ Builds:
     submodules: true
     sudo:
       - apt-get update
-      - apt-get install -y --no-install-recommends build-essential rustup
+      - apt-get install -y rustup gcc libc-dev
     gradle:
       - production
     output: app/build/outputs/apk/production/release/app-production-release-unsigned.apk
