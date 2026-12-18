@@ -138,16 +138,24 @@ jobs:
           PY
       - name: Check canonical F-Droid metadata and run full lint
         working-directory: fdroid-ci
+        env:
+          SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
           metadata=metadata/de.circle_dev.flux_news.yml
           original="$(mktemp)"
           cp "$metadata" "$original"
           fdroid rewritemeta de.circle_dev.flux_news
-          if ! cmp -s "$original" "$metadata"; then
-            diff -u "$original" "$metadata" || true
+          diff_options=()
+          if [[ "$SUBMISSION_PLAN" != true ]]; then
+            # The checked-in historical template omits the canonical wrap whitespace.
+            # The actual submission proposal must match rewritemeta byte for byte.
+            diff_options+=(--ignore-trailing-space)
+          fi
+          if ! diff -u "${diff_options[@]}" "$original" "$metadata"; then
             cp "$original" "$metadata"
             exit 1
           fi
+          cp "$original" "$metadata"
           rm "$original"
           chown vagrant "$metadata"
           fdroid lint de.circle_dev.flux_news
