@@ -144,7 +144,7 @@ jobs:
           metadata=metadata/de.circle_dev.flux_news.yml
           original="$(mktemp)"
           cp "$metadata" "$original"
-          fdroid rewritemeta de.circle_dev.flux_news
+          runuser -u vagrant -- "$FDROIDSERVER/fdroid" rewritemeta de.circle_dev.flux_news
           diff_options=()
           if [[ "$SUBMISSION_PLAN" != true ]]; then
             # The checked-in historical template omits the canonical wrap whitespace.
@@ -157,8 +157,7 @@ jobs:
           fi
           cp "$original" "$metadata"
           rm "$original"
-          chown vagrant "$metadata"
-          fdroid lint de.circle_dev.flux_news
+          runuser -u vagrant -- "$FDROIDSERVER/fdroid" lint de.circle_dev.flux_news
       - name: Build using fdroidserver recipe
         working-directory: fdroid-ci
         run: |

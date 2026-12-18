@@ -281,7 +281,7 @@ require(re.search(r"image: registry\.gitlab\.com/fdroid/fdroidserver@sha256:[0-9
         and re.search(r"FDROIDSERVER_SHA: [0-9a-f]{40}\b", FDROID)
         and "--on-server --no-tarball" in FDROID and "fetchsrclibs --verbose" in FDROID,
         "F-Droid CI must run the full recipe in a pinned official buildserver")
-require("fdroid rewritemeta de.circle_dev.flux_news" in FDROID
+require('"$FDROIDSERVER/fdroid" rewritemeta de.circle_dev.flux_news' in FDROID
         and 'diff -u "${diff_options[@]}" "$original" "$metadata"' in FDROID
         and 'if [[ "$SUBMISSION_PLAN" != true ]]; then' in FDROID
         and "scanner --verbose --exit-code" in FDROID,
