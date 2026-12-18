@@ -371,9 +371,11 @@ to `main`, then dispatch `update` with the original tag and IID. Include any
 build-field fixes already made on the MR branch in the reviewed template.
 Compatible descriptive metadata edits are retained. The workflow applies the
 exact validated FluxNews files to the latest official upstream snapshot.
-Changes limited to recognized metadata or signatures of other apps do not
-require a new source build. Changes to FluxNews files, shared F-Droid build
-or publishing configuration, or unclassified paths require fresh validation.
+Changes limited to recognized metadata or signatures of other apps, or regular
+`srclibs/<name>.yml` files for libraries absent from the validated build
+recipe, do not require a new source build. Changes to FluxNews files, source
+libraries used by that build, shared F-Droid build or publishing configuration,
+or unclassified paths require fresh validation.
 The release, Merge Request assignment, fork branch head and submitted file
 digests must still match the validated plan. If upstream moves again just
 before the push, the workflow refreshes and rechecks once; continued movement

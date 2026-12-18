@@ -20,7 +20,7 @@ from submission_release import (
 )
 from submit_native import (
     DataRepo, GitLab, METADATA, TARGET, TEMPLATE, UPSTREAM, UpstreamAdvanced,
-    publish, publish_snapshot, snapshot,
+    publish, publish_snapshot, snapshot, source_library_names,
 )
 
 SHA = "a" * 40
@@ -36,6 +36,8 @@ FORK = "https://gitlab.com/example/fdroiddata.git"
 HISTORIC_SIGNATURE = f"metadata/{APP}/signatures/2026090504/APKSigningBlock"
 OTHER_APP = "metadata/org.example.other.yml"
 OTHER_SIGNATURE = "metadata/org.example.other/signatures/4/APKSigningBlock"
+OTHER_SRCLIB = "srclibs/iperf3.yml"
+USED_SRCLIB = "srclibs/reproducible-apk-tools.yml"
 METADATA_SOURCE = f"""SourceCode: https://example.org/maintainer-source
 RepoType: git
 Repo: https://github.com/KevinCFechtel/FluxNews.git
@@ -45,6 +47,8 @@ Builds:
   - versionName: 2.3.2
     versionCode: 2026090504
     commit: legacy
+    srclibs:
+      - iperf3@legacy
     scanignore:
       - vendor/flutter/bin/cache
 
@@ -441,7 +445,8 @@ class UpstreamTests(unittest.TestCase):
         self.repo.root, self.repo.fork_url, self.repo.upstream_url = local, fork.as_uri(), local.as_uri()
         self.repo.upstream = self.repo.git("mktree", input=b"").decode().strip()
         self.advance({METADATA: METADATA_SOURCE.encode(), HISTORIC_SIGNATURE: b"historical",
-                      OTHER_APP: b"Original foreign metadata", "config.yml": b"Official config"})
+                      OTHER_APP: b"Original foreign metadata", "config.yml": b"Official config",
+                      OTHER_SRCLIB: b"Original iperf3 recipe", USED_SRCLIB: b"Original alignment recipe"})
         self.repo.refresh_upstream = Mock(wraps=self.repo.refresh_upstream)
         self.enterContext(patch("submit_native.summary"))
         actual = GitLab.__new__(GitLab)
@@ -496,16 +501,17 @@ class UpstreamTests(unittest.TestCase):
         self.assertEqual(self.repo.blob(self.fork_head(), METADATA), args["validated_metadata"])
         self.repo.refresh_upstream.assert_not_called()
 
-    def test_submit_on_newer_upstream_keeps_other_app_changes_and_signatures(self):
+    def test_submit_on_newer_upstream_keeps_other_app_changes_and_unused_srclib(self):
         plan, args = self.prepare("submit")
         self.advance({OTHER_APP: b"Other app updated"})
-        newer = self.advance({OTHER_SIGNATURE: b"Other signer"})
+        newer = self.advance({OTHER_SIGNATURE: b"Other signer", OTHER_SRCLIB: b"Updated iperf3 recipe"})
         self.repo.refresh_upstream()
         publish(self.repo, self.lab, plan, RELEASE, **args)
         head = self.fork_head()
         self.assertEqual(self.repo.git("rev-parse", f"{head}^").decode().strip(), newer)
         self.assertEqual(self.repo.blob(head, OTHER_APP), b"Other app updated")
         self.assertEqual(self.repo.blob(head, OTHER_SIGNATURE), b"Other signer")
+        self.assertEqual(self.repo.blob(head, OTHER_SRCLIB), b"Updated iperf3 recipe")
         self.assertEqual(self.repo.blob(head, METADATA), args["validated_metadata"])
         self.assertEqual(self.repo.blob(head, PATH), SIGNATURES[PATH])
 
@@ -520,7 +526,7 @@ class UpstreamTests(unittest.TestCase):
 
         def push_after_upstream_move(*pos, **kwargs):
             if self.repo.upstream == tip:
-                self.advance({OTHER_SIGNATURE: b"New foreign signature"})
+                self.advance({OTHER_SIGNATURE: b"New foreign signature", OTHER_SRCLIB: b"Updated iperf3 recipe"})
                 self.advance({locale: b"New summary"})
             real_push(*pos, **kwargs)
 
@@ -533,6 +539,7 @@ class UpstreamTests(unittest.TestCase):
                          [initial, self.repo.upstream])
         self.assertEqual(self.repo.blob(head, OTHER_APP), b"Another edit")
         self.assertEqual(self.repo.blob(head, OTHER_SIGNATURE), b"New foreign signature")
+        self.assertEqual(self.repo.blob(head, OTHER_SRCLIB), b"Updated iperf3 recipe")
         self.assertEqual(self.repo.blob(head, locale), b"New summary")
         self.assertEqual(self.repo.blob(head, HISTORIC_SIGNATURE), b"historical")
         new_plan, new_args = self.prepare("update")
@@ -546,6 +553,11 @@ class UpstreamTests(unittest.TestCase):
             ("submit", {METADATA: METADATA_SOURCE.encode() + b"# New official comment\n"}),
             ("submit", {OTHER_APP: b"Unrelated edit", PATH: b"Upstream already has this signature"}),
             ("update", {OTHER_APP: b"Unrelated edit", HISTORIC_SIGNATURE: b"Changed history"}),
+            ("submit", {OTHER_SRCLIB: b"Unrelated edit", USED_SRCLIB: b"Changed alignment recipe"}),
+            ("update", {USED_SRCLIB: b"Changed alignment recipe"}),
+            ("update", {"srclibs/REPRODUCIBLE-APK-TOOLS.yml": b"Ambiguous case"}),
+            ("submit", {"srclibs/nested/iperf3.yml": b"Unknown nested file"}),
+            ("submit", {"srclibs/iperf3.yaml": b"Unknown extension"}),
             ("update", {"config.yml": b"Changed policy"}),
             ("update", {"tools/unknown": b"Unknown global file"}),
         ):
@@ -561,6 +573,26 @@ class UpstreamTests(unittest.TestCase):
                 self.assertEqual(self.fork_head(), head)
                 self.repo.git("update-ref", f"refs/heads/{TARGET}", base)
                 self.repo.upstream = base
+
+    def test_unused_srclib_with_nonregular_mode_blocks_publish(self):
+        repo = DataRepo.__new__(DataRepo)
+        repo.upstream = HEAD
+        repo.require_upstream_ancestor = Mock()
+        repo.git = Mock(return_value=f":100644 120000 {SHA} {BASE} T\0{OTHER_SRCLIB}\0".encode())
+        with self.assertRaisesRegex(ValueError, "Relevant or unclassified"):
+            repo.verify_upstream_changes(BASE, {b"reproducible-apk-tools"})
+
+    def test_source_library_names_include_numbered_and_nested_specs(self):
+        self.assertEqual(source_library_names({}), set())
+        self.assertEqual(
+            source_library_names({"srclibs": ["reproducible-apk-tools@v1", "2:More-Tools/path/to@refs/tags/v2"]}),
+            {b"reproducible-apk-tools", b"more-tools"},
+        )
+        for specs in (
+            None, "tool@v1", [False], ["tool"], ["tool@"], ["tool/../other@v1"], ["tool//other@v1"],
+        ):
+            with self.subTest(specs=specs), self.assertRaisesRegex(ValueError, "Cannot identify source libraries"):
+                source_library_names({"srclibs": specs})
 
     def test_fork_head_or_assignment_changes_block_update(self):
         plan, args = self.prepare("update")

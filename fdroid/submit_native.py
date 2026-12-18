@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile
 
 from prepare_native_recipe import SHA_PATTERN
-from submission_metadata import Metadata, approved_recipe, extend_metadata
+from submission_metadata import Metadata, approved_recipe, build_identity, extend_metadata
 from submission_release import (
     APP, REPOSITORY, Release, command, extract_release, inputs, require, resolve_release,
     signature_dir, signature_files, verify_reproducibility,
@@ -46,6 +46,9 @@ FOREIGN_METADATA = re.compile(
     )""",
     re.VERBOSE,
 )
+SRCLIB_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]*"
+SRCLIB_METADATA = re.compile(rb"srclibs/(" + SRCLIB_NAME.encode() + rb")\.yml")
+SRCLIB_SPEC = re.compile(rf"(?:[0-9]+:)?({SRCLIB_NAME})(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*@[^\s@]+")
 
 
 class UpstreamAdvanced(ValueError):
@@ -217,7 +220,7 @@ class DataRepo:
         require(base == tip or self.git("merge-base", base, tip).decode().strip() == base,
                 "Official upstream is no longer a descendant of the validated commit")
 
-    def verify_upstream_changes(self, validated):
+    def verify_upstream_changes(self, validated, used_srclibs):
         self.require_upstream_ancestor(validated, self.upstream)
         if validated == self.upstream:
             return
@@ -229,8 +232,11 @@ class DataRepo:
         for header, path in zip(fields[0:-1:2], fields[1:-1:2]):
             entry = re.fullmatch(rb":(000000|100644) (000000|100644) [0-9a-f]{40} [0-9a-f]{40} [ADM]", header)
             foreign = FOREIGN_METADATA.fullmatch(path)
+            srclib = SRCLIB_METADATA.fullmatch(path)
+            other_app = foreign and foreign[1].lower() != APP.encode().lower()
+            unused_srclib = srclib and srclib[1].lower() not in used_srclibs
             require(
-                entry and foreign and foreign[1].lower() != APP.encode().lower(),
+                entry and (other_app or unused_srclib),
                 f"Relevant or unclassified upstream change: {os.fsdecode(path)!r}; run validation again",
             )
 
@@ -362,11 +368,26 @@ def summary(text):
         stream.write(text + "\n")
 
 
+def source_library_names(build):
+    specs = build.get("srclibs", [])
+    require(isinstance(specs, list), "Cannot identify source libraries in the validated build")
+    names = set()
+    for spec in specs:
+        match = SRCLIB_SPEC.fullmatch(spec) if isinstance(spec, str) else None
+        require(match, "Cannot identify source libraries in the validated build")
+        # fdroidserver resolves [number:]name[/subdir]@ref to srclibs/name.yml.
+        names.add(match[1].lower().encode("ascii"))
+    return names
+
+
 def publish(repo, lab, prepared, release, *, mode, iid, signatures, validated_metadata, token):
     require(prepared["files"] == file_digests({METADATA: validated_metadata, **signatures}),
             "Submission artifact does not match the validated file digests")
+    build = Metadata(validated_metadata.decode()).build(release.code)
+    build_identity(build, release)
+    used_srclibs = source_library_names(build)
     for attempt in range(2):
-        repo.verify_upstream_changes(prepared["upstream"])
+        repo.verify_upstream_changes(prepared["upstream"], used_srclibs)
         current, files = snapshot(repo, lab, release, mode, iid, signatures)
         require(current == (prepared | {"upstream": repo.upstream}) and files[METADATA] == validated_metadata,
                 "Release, merge request or submission files changed since validation; run again")
