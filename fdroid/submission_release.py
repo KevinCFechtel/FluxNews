@@ -1,4 +1,4 @@
-"""Verify the immutable Android artifact produced by FluxNews release.yml."""
+"""Verify Android release artifacts and replay their F-Droid signatures."""
 
 import base64
 from dataclasses import dataclass
@@ -52,18 +52,22 @@ def inputs(tag, mode, iid):
 
 
 @dataclass(frozen=True)
-class Release:
-    tag: str
+class Candidate:
     version: str
     code: int
     sha: str
-    release_id: int
-    apk_sha256: str
-    sums_sha256: str
 
     @property
     def apk_name(self):
         return f"FluxNews-{self.version}-{self.code}-developer.apk"
+
+
+@dataclass(frozen=True)
+class Release(Candidate):
+    tag: str
+    release_id: int
+    apk_sha256: str
+    sums_sha256: str
 
     @property
     def url(self):
@@ -116,13 +120,19 @@ def resolve_release(tag):
         "Expected exactly the developer APK and SHA256SUMS from the release workflow",
     )
     hashes = {asset["name"]: asset["digest"].removeprefix("sha256:") for asset in assets}
-    return Release(tag, version, code, sha, data["id"], hashes[names[0]], hashes[names[1]])
+    return Release(version, code, sha, tag, data["id"], hashes[names[0]], hashes[names[1]])
+
+
+def verify_apk_checksum(candidate, apk, sums):
+    expected = re.fullmatch(rf"([0-9a-f]{{64}}) [ *]{re.escape(candidate.apk_name)}\n?", sums.read_text())
+    actual = digest(apk)
+    require(expected and expected[1] == actual, "APK SHA-256 mismatch")
+    return actual
 
 
 def verify_checksums(release, apk, sums):
     require(digest(sums) == release.sums_sha256, "SHA256SUMS differs from the immutable asset")
-    expected = re.fullmatch(rf"([0-9a-f]{{64}}) [ *]{re.escape(release.apk_name)}\n?", sums.read_text())
-    require(expected and expected[1] == release.apk_sha256 == digest(apk), "APK SHA-256 mismatch")
+    require(verify_apk_checksum(release, apk, sums) == release.apk_sha256, "APK SHA-256 mismatch")
 
 
 def verify_badging(release, apk, badging):
@@ -163,7 +173,6 @@ def signature_dir(release):
 
 
 def extract_release(release, output):
-    build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0"
     output.mkdir(parents=True)
     command(
         "gh", "release", "download", release.tag, "--repo", REPOSITORY, "--dir", output,
@@ -171,7 +180,12 @@ def extract_release(release, output):
     )
     apk = output / release.apk_name
     verify_checksums(release, apk, output / "SHA256SUMS")
-    verify_badging(release, apk, command(build_tools / "aapt", "dump", "badging", apk, text=True))
+    return extract_signatures(release, apk, output)
+
+
+def extract_signatures(candidate, apk, output):
+    build_tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/37.0.0"
+    verify_badging(candidate, apk, command(build_tools / "aapt", "dump", "badging", apk, text=True))
     certificate = verify_signer(command(
         build_tools / "apksigner", "verify", "--print-certs-pem", apk, text=True,
     ))
@@ -179,12 +193,12 @@ def extract_release(release, output):
     config = {"sdk_path": os.environ["ANDROID_HOME"], "apksigner": str(build_tools / "apksigner")}
     (output / "config.yml").write_text(json.dumps(config))
     command("fdroid", "signatures", apk.resolve(), cwd=output)
-    directory = output / signature_dir(release)
+    directory = output / signature_dir(candidate)
     require((directory / "APKSigningBlock").is_file() and (directory / "APKSigningBlockOffset").is_file(),
             "fdroid signatures did not produce the required v2/v3 signature")
     # The official publisher uses this public certificate for v2/v3-only APKs.
     (directory / "signer-certificate.der").write_bytes(certificate)
-    return signature_files(release, output)
+    return signature_files(candidate, output)
 
 
 def signature_files(release, root):
@@ -211,12 +225,25 @@ def signature_files(release, root):
     return result
 
 
-def verify_reproducibility(release, plan, unsigned, output):
+def replay_digest(signatures, unsigned, output):
     from apksigcopier import do_patch, exclude_meta
 
-    require(unsigned.is_file() and unsigned.stat().st_size > 0, "Missing F-Droid build APK")
+    require(unsigned and unsigned.is_file() and unsigned.stat().st_size > 0, "Missing F-Droid build APK")
     # Replay the exact files being submitted, as F-Droid publish does.
-    do_patch(str(plan / signature_dir(release)), str(unsigned), str(output),
-             v1_only=None, exclude=exclude_meta)
-    require(digest(output) == release.apk_sha256,
-            "F-Droid build with the published signatures differs from the immutable developer APK")
+    do_patch(str(signatures), str(unsigned), str(output), v1_only=None, exclude=exclude_meta)
+    return digest(output)
+
+
+def verify_reproducibility(release, plan, unsigned, output):
+    require(replay_digest(plan / signature_dir(release), unsigned, output) == release.apk_sha256,
+             "F-Droid build with the published signatures differs from the immutable developer APK")
+
+
+def verify_signed_candidate(candidate, signed, unsigned, output):
+    apk = signed / candidate.apk_name
+    expected = verify_apk_checksum(candidate, apk, signed / "SHA256SUMS")
+    extract_signatures(candidate, apk, output)
+    actual = replay_digest(output / signature_dir(candidate), unsigned, output / "replayed.apk")
+    require(actual == expected,
+            "F-Droid build with the candidate signatures differs from the APK to be published")
+    return actual

@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from submission_metadata import LEGACY_UPDATE_DATA, Metadata, approved_recipe, extend_metadata
 from submission_release import (
     ABIS, APP, DEVELOPER_KEY, FDROID_KEY, Release, inputs, resolve_release,
-    verify_badging, verify_checksums, verify_reproducibility, verify_signer,
+    verify_badging, verify_checksums, verify_reproducibility, verify_signed_candidate, verify_signer,
 )
 from submit_native import (
     DataRepo, GitLab, GitLabReadError, METADATA, TARGET, TEMPLATE, UPSTREAM, UpstreamAdvanced,
@@ -29,7 +29,7 @@ BASE = "c" * 40
 VERSION = "3.2.1"
 CODE = 2026120301
 BRANCH = f"fluxnews-native-v{VERSION}-{CODE}"
-RELEASE = Release(f"android/v{VERSION}", VERSION, CODE, SHA, 42, "f" * 64, "e" * 64)
+RELEASE = Release(VERSION, CODE, SHA, f"android/v{VERSION}", 42, "f" * 64, "e" * 64)
 PATH = f"metadata/{APP}/signatures/{CODE}/APKSigningBlock"
 SIGNATURES = {PATH: b"signature fixture"}
 FORK = "https://gitlab.com/example/fdroiddata.git"
@@ -168,6 +168,27 @@ class ReleaseTests(unittest.TestCase):
             release = replace(RELEASE, apk_sha256=hashlib.sha256(output.read_bytes()).hexdigest())
             verify_reproducibility(release, root, unsigned, output)
             self.assertIn(f"/signatures/{CODE}", replay.call_args.args[0])
+
+    def test_candidate_replay_checks_exact_signed_artifact(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            signed = root / RELEASE.apk_name
+            signed.write_bytes(b"signed candidate")
+            apk_hash = hashlib.sha256(signed.read_bytes()).hexdigest()
+            (root / "SHA256SUMS").write_text(f"{apk_hash}  {RELEASE.apk_name}\n")
+            unsigned = root / "unsigned.apk"
+            with patch("submission_release.extract_signatures") as extract, \
+                    patch("submission_release.replay_digest", return_value="0" * 64) as replay:
+                with self.assertRaisesRegex(ValueError, "differs from the APK to be published"):
+                    verify_signed_candidate(RELEASE, root, unsigned, root)
+                extract.assert_called_once_with(RELEASE, signed, root)
+                self.assertEqual(replay.call_args.args[1], unsigned)
+                replay.return_value = apk_hash
+                self.assertEqual(verify_signed_candidate(RELEASE, root, unsigned, root), apk_hash)
+                signed.write_bytes(b"modified candidate")
+                with self.assertRaisesRegex(ValueError, "APK SHA-256 mismatch"):
+                    verify_signed_candidate(RELEASE, root, unsigned, root)
+                self.assertEqual(replay.call_count, 2)
 
 
 class SignerTests(unittest.TestCase):

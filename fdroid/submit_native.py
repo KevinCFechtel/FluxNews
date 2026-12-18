@@ -17,11 +17,11 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile
 
-from prepare_native_recipe import SHA_PATTERN
+from prepare_native_recipe import SHA_PATTERN, parse_versions
 from submission_metadata import Metadata, approved_recipe, build_identity, extend_metadata
 from submission_release import (
-    APP, REPOSITORY, Release, command, extract_release, inputs, require, resolve_release,
-    signature_dir, signature_files, verify_reproducibility,
+    APP, REPOSITORY, Candidate, Release, command, extract_release, inputs, require, resolve_release,
+    signature_dir, signature_files, verify_reproducibility, verify_signed_candidate,
 )
 
 UPSTREAM = "fdroid/fdroiddata"
@@ -335,6 +335,11 @@ def file_digests(files):
     return {path: hashlib.sha256(content).hexdigest() for path, content in files.items()}
 
 
+def proposal_metadata(upstream, release, *, review=None):
+    recipe, desired = approved_recipe(TEMPLATE.read_text(), release)
+    return extend_metadata(upstream, recipe, desired, release, review=review).encode()
+
+
 def snapshot(repo, lab, release, mode, iid, signatures):
     branch = f"fluxnews-native-v{release.version}-{release.code}"
     head = repo.remote_sha(repo.fork_url, branch) if mode != "validate" else None
@@ -353,9 +358,8 @@ def snapshot(repo, lab, release, mode, iid, signatures):
     require(not repo.git("ls-tree", repo.upstream, "--", str(signature_dir(release))),
             "Upstream already contains this version's signature directory")
     upstream = Metadata(repo.blob(repo.upstream, METADATA).decode())
-    recipe, desired = approved_recipe(TEMPLATE.read_text(), release)
     review = repo.review(head, release, signatures) if mr else None
-    metadata = extend_metadata(upstream, recipe, desired, release, review=review).encode()
+    metadata = proposal_metadata(upstream, release, review=review)
     files = {METADATA: metadata, **signatures}
     plan = {
         "release": asdict(release), "mode": mode, "iid": iid,
@@ -466,15 +470,45 @@ def publish_snapshot(repo, lab, plan, files, release, token):
                 changed = all_changes & plan["files"].keys()
                 message = "Updated merge request"
     summary(f"{message}: [!{iid}]({GITLAB}/{UPSTREAM}/-/merge_requests/{iid})\n\n"
-            + ("\n".join(f"- `{path}`" for path in sorted(changed)) or "No FluxNews files changed by this run."))
+             + ("\n".join(f"- `{path}`" for path in sorted(changed)) or "No FluxNews files changed by this run."))
+
+
+def check_candidate(args):
+    version, code = parse_versions(f"VERSION_NAME={args.version}\nBUILD_NUMBER={args.version_code}\n")
+    require(args.source_sha and re.fullmatch(SHA_PATTERN, args.source_sha), "Expected a full candidate source SHA")
+    candidate = Candidate(version, code, args.source_sha)
+    if args.step == "prepare-candidate":
+        with TemporaryDirectory() as directory:
+            repo = DataRepo(Path(directory), None)
+            require(not repo.git("ls-tree", repo.upstream, "--", str(signature_dir(candidate))),
+                    "Upstream already contains this version's signature directory")
+            upstream = Metadata(repo.blob(repo.upstream, METADATA).decode())
+            metadata = proposal_metadata(upstream, candidate)
+            path = args.directory / METADATA
+            path.parent.mkdir(parents=True)
+            path.write_bytes(metadata)
+            summary(f"Prepared candidate `{candidate.version}` / `{candidate.sha}` at fdroiddata `{repo.upstream}`.")
+    else:
+        require(args.unsigned, "An independent F-Droid build APK is required")
+        with TemporaryDirectory() as directory:
+            digest = verify_signed_candidate(candidate, args.directory, args.unsigned, Path(directory))
+        with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+            stream.write(f"apk_sha256={digest}\n")
+        summary(f"F-Droid signature replay matched the signed release candidate: `{digest}`.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare", "compare", "publish"))
+    parser.add_argument("step", choices=("prepare", "compare", "publish", "prepare-candidate", "compare-candidate"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--unsigned", type=Path)
+    parser.add_argument("--version")
+    parser.add_argument("--version-code")
+    parser.add_argument("--source-sha")
     args = parser.parse_args()
+    if args.step in ("prepare-candidate", "compare-candidate"):
+        check_candidate(args)
+        return
     plan_path = args.directory / "plan.json"
     if args.step == "compare":
         plan = json.loads(plan_path.read_text())
