@@ -150,21 +150,6 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "library"):
                 verify_badging(release, apk, badging)
 
-    def test_developer_signer_and_no_second_signer(self):
-        certificate = b"DER fixture"
-        fingerprint = hashlib.sha256(certificate).hexdigest()
-        pem = base64.b64encode(certificate).decode()
-        signer = f"Signer #1 certificate SHA-256 digest: {fingerprint}\n"
-        with patch("submission_release.DEVELOPER_KEY", fingerprint):
-            info = signer + f"-----BEGIN CERTIFICATE-----\n{pem}\n-----END CERTIFICATE-----"
-            self.assertEqual(verify_signer(info), certificate)
-            with self.assertRaises(ValueError):
-                verify_signer(info.replace(fingerprint, FDROID_KEY))
-            with self.assertRaises(ValueError):
-                verify_signer(signer.replace("#1", "#2") + info)
-            with self.assertRaises(ValueError):
-                verify_signer(signer)
-
     def test_reproduction_rejects_mismatch_and_missing_build(self):
         with TemporaryDirectory() as directory, patch("apksigcopier.do_patch") as replay:
             root = Path(directory)
@@ -179,6 +164,57 @@ class ReleaseTests(unittest.TestCase):
             release = replace(RELEASE, apk_sha256=hashlib.sha256(output.read_bytes()).hexdigest())
             verify_reproducibility(release, root, unsigned, output)
             self.assertIn(f"/signatures/{CODE}", replay.call_args.args[0])
+
+
+class SignerTests(unittest.TestCase):
+    def setUp(self):
+        self.certificate = b"DER fixture"
+        self.fingerprint = hashlib.sha256(self.certificate).hexdigest()
+        self.pem = self.encode_pem(self.certificate)
+        self.v3 = f"V3.0 Signer: certificate SHA-256 digest: {self.fingerprint}\n"
+        self.legacy = f"Signer #1 certificate SHA-256 digest: {self.fingerprint}\n"
+        self.enterContext(patch("submission_release.DEVELOPER_KEY", self.fingerprint))
+
+    @staticmethod
+    def encode_pem(certificate):
+        encoded = base64.b64encode(certificate).decode()
+        return f"-----BEGIN CERTIFICATE-----\n{encoded}\n-----END CERTIFICATE-----\n"
+
+    def test_single_developer_signer_in_current_and_legacy_formats(self):
+        for signer in (self.v3, self.legacy):
+            with self.subTest(signer=signer):
+                self.assertEqual(verify_signer(signer + self.pem), self.certificate)
+
+    def test_rejects_missing_wrong_or_ambiguous_signer(self):
+        for signer in (
+            "",
+            self.v3.replace(self.fingerprint, FDROID_KEY),
+            self.v3 + self.v3,
+            self.legacy + self.legacy.replace("#1", "#2"),
+            self.v3 + self.legacy.replace(self.fingerprint, FDROID_KEY),
+            self.v3 + self.v3.replace("V3.0", "V3.1").replace(self.fingerprint, FDROID_KEY),
+            self.v3 + self.legacy.replace(self.fingerprint, "invalid"),
+        ):
+            with self.subTest(signer=signer), self.assertRaisesRegex(ValueError, "Wrong or ambiguous APK signer"):
+                verify_signer(signer + self.pem)
+
+    def test_source_stamp_and_public_key_digests_are_not_apk_signers(self):
+        other_digests = (
+            f"V3.0 Signer: public key SHA-256 digest: {self.fingerprint}\n"
+            f"Source Stamp Signer: certificate SHA-256 digest: {self.fingerprint}\n"
+        )
+        self.assertEqual(verify_signer(self.v3 + other_digests + self.pem), self.certificate)
+        with self.assertRaisesRegex(ValueError, "Wrong or ambiguous APK signer"):
+            verify_signer(other_digests + self.pem)
+
+    def test_requires_exactly_one_pem_with_the_expected_fingerprint(self):
+        other_pem = self.encode_pem(b"Different DER fixture")
+        self.assertEqual(verify_signer(self.v3 + other_pem + self.pem), self.certificate)
+        for certificates in ("", other_pem, self.pem + self.pem):
+            with self.subTest(certificates=certificates), self.assertRaisesRegex(
+                ValueError, "Unable to extract the verified developer certificate",
+            ):
+                verify_signer(self.v3 + certificates)
 
 
 class MetadataTests(unittest.TestCase):
