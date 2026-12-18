@@ -70,10 +70,13 @@ CurrentVersionCode: 2026090504
 
 class ReleaseTests(unittest.TestCase):
     def test_inputs(self):
-        for tag in (RELEASE.tag, f"v{VERSION}"):
+        for tag in (RELEASE.tag, f"v{VERSION}", f"{RELEASE.tag}-build.{CODE}"):
             self.assertEqual(inputs(tag, "update", "42"), VERSION)
         for values in (
             ("", "validate", ""), ("macos/v3.0.0", "submit", ""),
+            (f"v{VERSION}-build.{CODE}", "validate", ""),
+            (f"{RELEASE.tag}-build.0{CODE}", "validate", ""),
+            (f"{RELEASE.tag}-build.2100000001", "validate", ""),
             ("v3.0.0\n", "submit", ""), (RELEASE.tag, "other", ""),
             (RELEASE.tag, "update", ""), (RELEASE.tag, "update", "1;false"),
             (RELEASE.tag, "update", "0"), (RELEASE.tag, "submit", "42"),
@@ -110,6 +113,14 @@ class ReleaseTests(unittest.TestCase):
     def test_android_and_combined_release(self):
         for tag in (RELEASE.tag, f"v{VERSION}"):
             self.assertEqual(self.resolve(tag), replace(RELEASE, tag=tag))
+
+    def test_android_revision_binds_tag_and_version_code(self):
+        tag = f"{RELEASE.tag}-build.{CODE}"
+        self.assertEqual(self.resolve(tag), replace(RELEASE, tag=tag, android_revision=True))
+        with self.assertRaisesRegex(ValueError, "source versionCode"):
+            self.resolve(f"{RELEASE.tag}-build.{CODE + 1}")
+        with self.assertRaisesRegex(ValueError, "release SHA"):
+            self.resolve(tag, wrong_ref=tag)
 
     def test_reject_contradictory_release_provenance(self):
         for edits in (
@@ -268,6 +279,20 @@ class MetadataTests(unittest.TestCase):
             approved_recipe(TEMPLATE.read_text().replace("    subdir: android", "    subdir: android\n    scanignore: [android]"), RELEASE)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             Metadata(METADATA_SOURCE + "CurrentVersionCode: 5\n")
+
+    def test_revision_appends_new_code_without_changing_original_recipe(self):
+        upstream = Metadata(self.initial)
+        revision = replace(RELEASE, code=CODE + 1, sha=HEAD, android_revision=True)
+        recipe, desired = approved_recipe(TEMPLATE.read_text(), revision)
+        text = extend_metadata(upstream, recipe, desired, revision)
+        updated = Metadata(text)
+        self.assertEqual(updated.build(CODE), upstream.build(CODE))
+        self.assertEqual(updated.build(revision.code), desired)
+        self.assertTrue(updated.field_text("Builds").startswith(upstream.field_text("Builds")))
+        self.assertEqual(updated.data["CurrentVersion"], VERSION)
+        self.assertEqual(updated.data["CurrentVersionCode"], revision.code)
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            extend_metadata(upstream, recipe, desired, replace(revision, android_revision=False))
 
     def test_review_recipe_correction_and_new_upstream_edits(self):
         installed_tools = self.desired["sudo"][1]

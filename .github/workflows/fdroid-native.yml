@@ -15,6 +15,10 @@ on:
         required: false
         type: boolean
         default: false
+      independent_workdir:
+        description: Rebuild under a different absolute path to catch leaked build paths
+        type: boolean
+        default: false
 
 concurrency:
   group: fdroid-native-${{ github.workflow }}-${{ inputs.artifact_name || 'fdroid-native-recipe-diagnostics' }}-${{ github.event.pull_request.number || github.ref }}
@@ -40,6 +44,7 @@ jobs:
       LC_ALL: C.UTF-8
       DEBIAN_FRONTEND: noninteractive
       FDROIDSERVER: /opt/fluxnews-fdroidserver
+      FDROID_WORKSPACE: ${{ inputs.independent_workdir && 'fdroid-rebuild' || 'fdroid-ci' }}
       # fdroidserver revision used by both the build and rewritemeta jobs of MR !62917.
       FDROIDSERVER_SHA: 08c94c9e0062da004b841727164a55301127d07b
     steps:
@@ -75,35 +80,37 @@ jobs:
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" == "$SOURCE_SHA" ]]
           if [[ "$SUBMISSION_PLAN" == true ]]; then
-            mkdir fdroid-ci
-            cp -R "$RUNNER_TEMP/submission/metadata" fdroid-ci/
+            mkdir "$FDROID_WORKSPACE"
+            cp -R "$RUNNER_TEMP/submission/metadata" "$FDROID_WORKSPACE/"
           else
             python3 fdroid/test_prepare_native_recipe.py
-            python3 fdroid/prepare_native_recipe.py --source-sha "$SOURCE_SHA" --output fdroid-ci/metadata/de.circle_dev.flux_news.yml
+            python3 fdroid/prepare_native_recipe.py --source-sha "$SOURCE_SHA" \
+              --output "$FDROID_WORKSPACE/metadata/de.circle_dev.flux_news.yml"
           fi
           # Mirror the registered fdroiddata srclib in the isolated CI workspace.
-          mkdir -p fdroid-ci/srclibs
-          cat > fdroid-ci/srclibs/reproducible-apk-tools.yml <<'YAML'
+          cd "$FDROID_WORKSPACE"
+          mkdir -p srclibs
+          cat > srclibs/reproducible-apk-tools.yml <<'YAML'
           RepoType: git
           Repo: https://gitlab.com/fdroid/reproducible-apk-tools.git
           YAML
           echo "FDROID_SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
           echo "F-Droid source commit: $SOURCE_SHA"
-          git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git fdroid-ci/build/de.circle_dev.flux_news
-          git -C fdroid-ci/build/de.circle_dev.flux_news checkout --detach "$SOURCE_SHA"
-          git -C fdroid-ci/build/de.circle_dev.flux_news log -1 --format=%ct | grep -Eq '^[0-9]+$'
-          printf "sdk_path: '%s'\n" "${ANDROID_HOME}" > fdroid-ci/config.yml
-          printf "gradle: '%s'\n" "$(command -v gradlew-fdroid)" >> fdroid-ci/config.yml
-          cat >> fdroid-ci/config.yml <<'YAML'
+          git clone --no-checkout https://github.com/KevinCFechtel/FluxNews.git build/de.circle_dev.flux_news
+          git -C build/de.circle_dev.flux_news checkout --detach "$SOURCE_SHA"
+          git -C build/de.circle_dev.flux_news log -1 --format=%ct | grep -Eq '^[0-9]+$'
+          printf "sdk_path: '%s'\n" "${ANDROID_HOME}" > config.yml
+          printf "gradle: '%s'\n" "$(command -v gradlew-fdroid)" >> config.yml
+          cat >> config.yml <<'YAML'
           categories:
             - Internet
             - News
             - Reading
           YAML
-          chmod 0600 fdroid-ci/config.yml
-          chown -R vagrant fdroid-ci
+          chmod 0600 config.yml
+          chown -R vagrant .
       - name: Validate F-Droid YAML and native build selection
-        working-directory: fdroid-ci
+        working-directory: ${{ env.FDROID_WORKSPACE }}
         env:
           SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
@@ -137,7 +144,7 @@ jobs:
           print("F-Droid YAML and native build selection verified")
           PY
       - name: Check canonical F-Droid metadata and run full lint
-        working-directory: fdroid-ci
+        working-directory: ${{ env.FDROID_WORKSPACE }}
         env:
           SUBMISSION_PLAN: ${{ inputs.submission_plan }}
         run: |
@@ -159,7 +166,7 @@ jobs:
           rm "$original"
           runuser -u vagrant -- "$FDROIDSERVER/fdroid" lint de.circle_dev.flux_news
       - name: Build using fdroidserver recipe
-        working-directory: fdroid-ci
+        working-directory: ${{ env.FDROID_WORKSPACE }}
         run: |
           set -euo pipefail
           source ../Build/versions/android.properties
@@ -197,7 +204,7 @@ jobs:
           sha256sum "${apk}"
           echo "Validated F-Droid test APK: ${package_line}"
       - name: Scan native source with a blocking exit status
-        working-directory: fdroid-ci
+        working-directory: ${{ env.FDROID_WORKSPACE }}
         run: |
           set -euo pipefail
           source ../Build/versions/android.properties
@@ -211,10 +218,10 @@ jobs:
         with:
           name: ${{ inputs.artifact_name || 'fdroid-native-recipe-diagnostics' }}
           path: |
-            fdroid-ci/fdroid-build.log
-            fdroid-ci/fdroid-scanner.log
-            fdroid-ci/logs/
-            fdroid-ci/tmp/*.apk
-            fdroid-ci/metadata/de.circle_dev.flux_news.yml
+            ${{ env.FDROID_WORKSPACE }}/fdroid-build.log
+            ${{ env.FDROID_WORKSPACE }}/fdroid-scanner.log
+            ${{ env.FDROID_WORKSPACE }}/logs/
+            ${{ env.FDROID_WORKSPACE }}/tmp/*.apk
+            ${{ env.FDROID_WORKSPACE }}/metadata/de.circle_dev.flux_news.yml
           if-no-files-found: ignore
           retention-days: 7

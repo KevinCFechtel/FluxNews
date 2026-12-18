@@ -476,7 +476,7 @@ def publish_snapshot(repo, lab, plan, files, release, token):
 def check_candidate(args):
     version, code = parse_versions(f"VERSION_NAME={args.version}\nBUILD_NUMBER={args.version_code}\n")
     require(args.source_sha and re.fullmatch(SHA_PATTERN, args.source_sha), "Expected a full candidate source SHA")
-    candidate = Candidate(version, code, args.source_sha)
+    candidate = Candidate(version, code, args.source_sha, android_revision=args.android_revision)
     if args.step == "prepare-candidate":
         with TemporaryDirectory() as directory:
             repo = DataRepo(Path(directory), None)
@@ -505,6 +505,7 @@ def main():
     parser.add_argument("--version")
     parser.add_argument("--version-code")
     parser.add_argument("--source-sha")
+    parser.add_argument("--android-revision", action="store_true")
     args = parser.parse_args()
     if args.step in ("prepare-candidate", "compare-candidate"):
         check_candidate(args)

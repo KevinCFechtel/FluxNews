@@ -355,7 +355,8 @@ Before an Android release, `.github/workflows/release.yml` prepares the
 proposed YAML against the official `fdroiddata` metadata with the same
 generator used for submission. Both independent builds use that proposal
 and the pinned official buildserver via `.github/workflows/fdroid-native.yml`.
-Each must pass strict `rewritemeta`, lint, source scanning and APK identity
+The second build uses a different absolute build directory. Each must pass
+strict `rewritemeta`, lint, source scanning and APK identity
 checks; the unsigned APKs must match byte for byte. In `release` mode the
 developer signatures must also reproduce the exact signed APK on the second
 build before GitHub publication. The release workflow alone builds, signs
@@ -363,7 +364,8 @@ and publishes the GitHub distribution APK.
 
 After publication, dispatch `.github/workflows/fdroid-submit.yml` on **`main`**
 in `KevinCFechtel/FluxNews`. Set `release_tag` to the immutable published
-`android/vX.Y.Z` or combined `vX.Y.Z` release with an Android APK. Check the
+`android/vX.Y.Z`, `android/vX.Y.Z-build.<versionCode>` or combined `vX.Y.Z`
+release with an Android APK. Check the
 [open gates](FDROID_OPEN_GATES.md) before approving the first submission.
 
 | Mode | Operation |
@@ -371,6 +373,11 @@ in `KevinCFechtel/FluxNews`. Set `release_tag` to the immutable published
 | `validate` | Reads the official `fdroiddata` metadata, verifies the published APK, and prepares the YAML and public signatures. Runs lint, the blocking source scan, source build and signature replay. All jobs are secret-free with respect to GitLab. |
 | `submit` | Runs the same checks, then requests `fdroid-submit` approval. Pushes a release-specific branch to `FDROID_GITLAB_FORK` and opens a Merge Request to `fdroid/fdroiddata:master`. An existing matching open request is reported without a second request or a branch update. |
 | `update` | Set `merge_request_iid` to the number from the **official** Merge Request URL. The workflow validates its release, fork, branch, open state and file changes; it adds a commit to the existing branch after the same checks and approval. The discussion and reviews stay on that request. |
+
+For an Android build revision, validate the revision tag after publication.
+An open MR for another build of the same version still refers to its original
+release and signatures. Coordinate the replacement with the F-Droid maintainer
+before submitting the revision; `update` cannot switch the release of an MR.
 
 Use the job summary for the Merge Request link, IID and changed FluxNews files.
 The preparation artifact contains the proposed YAML, signatures and snapshot
@@ -676,6 +683,17 @@ never silently test the current tip of `main` instead.
 | `ios` | iOS + Rust | `ios/vX.Y.Z` | One iOS entry |
 | `macos` | macOS + Rust (including relevant Sandbox/signing checks) | `macos/vX.Y.Z` | One macOS entry |
 | `all` | Android + F-Droid + iOS + macOS + **Rust once** | `android/vX.Y.Z`, `ios/vX.Y.Z`, `macos/vX.Y.Z`, `vX.Y.Z` | **One combined entry** |
+
+An Android-only build revision reuses the visible `versionName`. Commit a
+higher Android `BUILD_NUMBER` and dispatch **FluxNews scoped release** with
+`scope: android`, the existing `version_name`, `android_revision: true` and
+the full candidate `source_sha` from `main`. Preflight checks that the
+candidate descends from the base Android tag and that its `versionCode`
+exceeds the base and any previous revision of that version. It derives the
+new immutable tag `android/vX.Y.Z-build.<versionCode>`. Run `mode: validate`
+first; `mode: release` adds the protected signing and publication approvals
+and requires signature replay against the independent F-Droid build. A
+revision never reuses or deletes the existing release tag.
 
 Each platform may have a different public version and release date. A
 combined `vX.Y.Z` release is allowed **only if all three platforms have

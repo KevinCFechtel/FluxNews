@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Published immutable Android release (android/vX.Y.Z or vX.Y.Z)
+        description: Published immutable tag (android/vX.Y.Z, android/vX.Y.Z-build.VERSION_CODE, or vX.Y.Z)
         type: string
         required: true
       mode:

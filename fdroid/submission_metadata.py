@@ -193,8 +193,12 @@ def extend_metadata(upstream, recipe, desired, release, *, review=None):
     data = upstream.data
     require(
         type(data["CurrentVersionCode"]) is int and release.code > data["CurrentVersionCode"]
-        and all(build["versionCode"] < release.code and build["versionName"] != release.version
-                and build.get("commit") != release.sha for build in data["Builds"]),
+        and all(
+            build["versionCode"] < release.code and build.get("commit") != release.sha
+            and (build["versionName"] != release.version
+                 or (release.android_revision and build.get("subdir") == "android"))
+            for build in data["Builds"]
+        ),
         "Release version or source already exists, or versionCode is not newer than upstream",
     )
     require(

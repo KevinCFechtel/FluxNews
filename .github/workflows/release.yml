@@ -9,6 +9,10 @@ on:
       version_name:
         type: string
         required: true
+      android_revision:
+        description: Android only; keep versionName and append the higher versionCode to the release tag
+        type: boolean
+        default: false
       source_sha:
         type: string
         required: true
@@ -19,25 +23,28 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: flux-release-${{ inputs.scope }}-${{ inputs.source_sha }}
+  # Serialize tag checks and promotion for the same version across scopes and revisions.
+  group: flux-release-${{ inputs.version_name }}
   cancel-in-progress: false
 jobs:
   preflight:
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.check.outputs.sha }}
+      tag: ${{ steps.check.outputs.tag }}
       android_code: ${{ steps.check.outputs.android_code }}
       ios_code: ${{ steps.check.outputs.ios_code }}
       macos_code: ${{ steps.check.outputs.macos_code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: {ref: main, fetch-depth: 0, persist-credentials: false}
+        with: {ref: "${{ github.sha }}", fetch-depth: 0, persist-credentials: false}
       - id: check
         env:
           SHA: ${{ inputs.source_sha }}
           SCOPE: ${{ inputs.scope }}
           VERSION: ${{ inputs.version_name }}
           MODE: ${{ inputs.mode }}
+          ANDROID_REVISION: ${{ inputs.android_revision }}
         run: |
           if [[ "$GITHUB_REPOSITORY" != KevinCFechtel/FluxNews ]]; then
             echo '::error::Native release orchestration belongs to KevinCFechtel/FluxNews' >&2
@@ -47,7 +54,7 @@ jobs:
             echo '::error::Release jobs must be dispatched from main' >&2
             exit 1
           fi
-          bash Build/check-release-candidate.sh "$SCOPE" "$VERSION" "$SHA" "$MODE" >> "$GITHUB_OUTPUT"
+          bash Build/check-release-candidate.sh "$SCOPE" "$VERSION" "$SHA" "$MODE" "$ANDROID_REVISION" >> "$GITHUB_OUTPUT"
 
   security:
     needs: preflight
@@ -138,11 +145,14 @@ jobs:
           SOURCE_SHA: ${{ needs.preflight.outputs.sha }}
           VERSION_NAME: ${{ inputs.version_name }}
           VERSION_CODE: ${{ needs.preflight.outputs.android_code }}
+          ANDROID_REVISION: ${{ inputs.android_revision }}
         run: |
           python3 -m venv "$RUNNER_TEMP/fdroid"
           "$RUNNER_TEMP/fdroid/bin/pip" install 'PyYAML==6.0.3'
+          args=(--version "$VERSION_NAME" --version-code "$VERSION_CODE" --source-sha "$SOURCE_SHA")
+          if [[ "$ANDROID_REVISION" == true ]]; then args+=(--android-revision); fi
           "$RUNNER_TEMP/fdroid/bin/python" fdroid/submit_native.py prepare-candidate "$RUNNER_TEMP/submission" \
-            --version "$VERSION_NAME" --version-code "$VERSION_CODE" --source-sha "$SOURCE_SHA"
+            "${args[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: fdroid-submission-plan
@@ -162,6 +172,7 @@ jobs:
       source_sha: ${{ needs.preflight.outputs.sha }}
       artifact_name: fdroid-native-repeat
       submission_plan: true
+      independent_workdir: true
   compare:
     needs: [fdroid, fdroid-repeat]
     runs-on: ubuntu-24.04
@@ -262,15 +273,17 @@ jobs:
           SHA: ${{ needs.preflight.outputs.sha }}
           SCOPE: ${{ inputs.scope }}
           VERSION: ${{ inputs.version_name }}
+          ANDROID_REVISION: ${{ inputs.android_revision }}
+          ANDROID_CODE: ${{ needs.preflight.outputs.android_code }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
           VERIFIED_APK_SHA256: ${{ needs.replay-android.outputs.apk_sha256 }}
         run: |
           set -euo pipefail
+          tag="$RELEASE_TAG"
           if [[ "$SCOPE" == all ]]; then
             tags=("android/v$VERSION" "ios/v$VERSION" "macos/v$VERSION" "v$VERSION")
-            tag="v$VERSION"
           else
-            tags=("$SCOPE/v$VERSION")
-            tag="$SCOPE/v$VERSION"
+            tags=("$tag")
           fi
           for item in "${tags[@]}"; do
             remote="$(git ls-remote --tags origin "refs/tags/$item")" || {
@@ -296,9 +309,13 @@ jobs:
             exit "$status"
           }
           trap report_partial_promotion EXIT
+          title="FluxNews $VERSION ($SCOPE)"
+          if [[ "$ANDROID_REVISION" == true ]]; then
+            title="FluxNews $VERSION (Android build $ANDROID_CODE)"
+          fi
           {
             printf '# FluxNews %s (%s)\n\nSource: %s\n\n' "$VERSION" "$SCOPE" "$SHA"
-            [[ "$SCOPE" != android && "$SCOPE" != all ]] || printf '## Android\n\nSigned APK. The F-Droid source scan, source build and byte-exact developer signature replay passed in GitHub Actions. No automatic F-Droid submission.\n\n'
+            [[ "$SCOPE" != android && "$SCOPE" != all ]] || printf '## Android\n\nBuild: %s\n\nSigned APK. The F-Droid source scan, source build and byte-exact developer signature replay passed in GitHub Actions. No automatic F-Droid submission.\n\n' "$ANDROID_CODE"
             [[ "$SCOPE" != ios && "$SCOPE" != all ]] || printf '## iOS / iPadOS\n\nTest gate passed; distribution remains manual. No IPA attached.\n\n'
             [[ "$SCOPE" != macos && "$SCOPE" != all ]] || printf '## macOS\n\nTest gate passed; distribution remains manual. No PKG attached.\n\n'
           } > RELEASE_NOTES.md
@@ -317,6 +334,6 @@ jobs:
               gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$item" -f sha="$SHA" >/dev/null
             done
           fi
-          gh release create "$tag" "${assets[@]}" --target "$SHA" --title "FluxNews $VERSION ($SCOPE)" --notes-file RELEASE_NOTES.md --latest=false
+          gh release create "$tag" "${assets[@]}" --target "$SHA" --title "$title" --notes-file RELEASE_NOTES.md --latest=false
           promotion_started=0
           trap - EXIT
