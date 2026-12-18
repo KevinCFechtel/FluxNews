@@ -137,8 +137,18 @@ def verify_badging(release, apk, badging):
 
 
 def verify_signer(output):
-    fingerprints = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]{64})$", output, re.M)
-    require(fingerprints == [DEVELOPER_KEY], "Wrong or ambiguous APK signer")
+    # Count all APK signer digest lines before validating their format. A source
+    # stamp is separate from the APK signer.
+    signer_digests = re.findall(
+        r"^(?!Source Stamp Signer:? )[^\n]* certificate SHA-256 digest:[^\n]*$", output, re.M,
+    )
+    require(
+        len(signer_digests) == 1 and re.fullmatch(
+            rf"(?:Signer #[0-9]+:?|V3\.0 Signer:) certificate SHA-256 digest: {DEVELOPER_KEY}",
+            signer_digests[0],
+        ),
+        "Wrong or ambiguous APK signer",
+    )
     certificates = re.findall(r"-----BEGIN CERTIFICATE-----\s*(.*?)\s*-----END CERTIFICATE-----", output, re.S)
     matches = [
         der for pem in certificates
