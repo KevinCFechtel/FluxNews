@@ -1,8 +1,39 @@
 # F-Droid: Status und verbindliche offene Abnahmen
 
 > Diese Liste ist die operative Restpunkt-Übersicht für die erste native
-> F-Droid-Veröffentlichung. Die Submission-Automatisierung ist implementiert;
-> offizielle Einreichung und Veröffentlichung stehen weiterhin aus.
+> F-Droid-Veröffentlichung. Die Einreichung [!62917](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62917)
+> ist offen; der F-Droid-Merge und die Veröffentlichung stehen noch aus.
+
+## Aktueller Kandidat: FluxNews 3.0.0, Build `2026121801` (19. Dezember 2026)
+
+- Der ursprüngliche Build `2026121701` blieb unverändert veröffentlicht. Seine
+  APK ließ sich im offiziellen F-Droid-Buildserver mit der vorhandenen
+  Entwicklersignatur [nicht bytegenau reproduzieren](https://github.com/KevinCFechtel/FluxNews/actions/runs/50320239810).
+  Der damalige Release-Workflow hatte zwei Builds in derselben
+  Ubuntu-Umgebung verglichen; [PR #223](https://github.com/KevinCFechtel/FluxNews/pull/223)
+  macht den Vergleich mit übernommener Entwicklersignatur jetzt vor der
+  GitHub-Veröffentlichung verpflichtend.
+- [PR #224](https://github.com/KevinCFechtel/FluxNews/pull/224) behielt
+  `versionName=3.0.0` und erhöhte `versionCode` auf `2026121801`. Der
+  unveränderliche [Revisionstag `android/v3.0.0-build.2026121801`](https://github.com/KevinCFechtel/FluxNews/releases/tag/android/v3.0.0-build.2026121801)
+  zeigt auf `f287a83d564a77c948270e7e6d6006090dae2bdc`.
+  [Release #50348038847](https://github.com/KevinCFechtel/FluxNews/actions/runs/50348038847)
+  und die [schreibgeschützte Submission-Validierung #50355240054](https://github.com/KevinCFechtel/FluxNews/actions/runs/50355240054)
+  bestätigten den bytegenauen Abgleich der entwicklersignierten APK.
+- [!62917](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/62917) wurde mit
+  [Folgecommit `fbdef7c5`](https://gitlab.com/KevinCFechtel/fdroiddata/-/commit/fbdef7c5357b4144ab6de3e90f8fcfbfe065c018)
+  auf den neuen Build umgestellt. Der Commit übernimmt das validierte YAML
+  einschließlich der [Maintainer-Korrekturen](https://github.com/KevinCFechtel/FluxNews/pull/222)
+  und die sechs öffentlichen Signaturdateien. Die bisherigen MR-Commits, die
+  Diskussion und die historischen F-Droid-Builds und -Signaturen bleiben erhalten.
+- Die [GitLab-MR-Pipeline #3221672106](https://gitlab.com/KevinCFechtel/fdroiddata/-/pipelines/3221672106)
+  lief im Fork auf exakt `fbdef7c5`. Alle neun Jobs waren erfolgreich,
+  einschließlich `fdroid rewritemeta`, `fdroid lint`, `fdroid build` und
+  `check apk`. Die [Entwickler-APK aus dem Build-Job](https://gitlab.com/KevinCFechtel/fdroiddata/-/jobs/19142117428)
+  hat denselben SHA-256 wie die unveränderliche GitHub-APK:
+  `205a2e9fc456d0de173b349f48fb2fc90819800c0b5e1a46aaf35a7470d767c8`.
+  Der MR-Merge, die Auslieferung über F-Droid und die Geräteabnahmen sind
+  separate Schritte.
 
 ## Bereits technisch nachgewiesen
 
@@ -60,34 +91,28 @@ relevanten globalen Vorgaben oder am MR-Branch sowie Konflikte und nicht
 klassifizierbare Änderungen stoppen die Einreichung. Details und
 Wiederholungsverhalten: [Release-Handbuch](RELEASE_DISTRIBUTION.md#f-droid-github-actions).
 
-## Offen vor einer offiziellen F-Droid-Einreichung
+## Abnahmen für die erste native F-Droid-Veröffentlichung
 
 | ID | Muss erledigt werden | Konkretes Abnahmekriterium |
 | --- | --- | --- |
 | FD-01 – Android-TLS-Laufzeitabnahme | Der Quellbuild, die Versions-/SHA-Prüfung sowie die Migration auf JNI 0.22 sind implementiert und kompilieren. Offen bleibt die erneute Laufzeitabnahme der aktualisierten Bibliotheken auf einem Gerät/Emulator mit dem reproduzierbaren Zweiphasentest `android/Build/test-transport-runtime.sh`. | Öffentliche System-CA erfolgreich; dieselbe private Test-CA ohne Installation abgelehnt und nach Installation im Android-Benutzerspeicher akzeptiert; falscher Hostname und nicht vertrauenswürdige Kette weiterhin abgelehnt |
-| FD-03 – Reproduzierbarkeit | **Für den Flux-Kandidaten 3.0.0 / SHA `75022c00` technisch nachgewiesen:** zwei unabhängige Builds derselben SHA und erfolgreicher APK-Bytevergleich im Release-Workflow [#39410044142](https://github.com/KevinCFechtel/Flux/actions/runs/39410044142). | Für spätere FluxNews-/offizielle F-Droid-Kandidaten erneut an deren exakter Release-SHA prüfen; offizieller F-Droid-Build und historische Update-Signaturen sind dadurch nicht abgenommen |
+| FD-03 – Reproduzierbarkeit | **Für FluxNews 3.0.0 / Build `2026121801` nachgewiesen.** GitHub Actions und die F-Droid-MR-Pipeline im Fork reproduzierten die veröffentlichte entwicklersignierte APK. | Für jeden weiteren Release-Kandidaten mit dessen exakter Quell-SHA erneut nachweisen. |
 | FD-04 – Signatur & Upgrade | Bestehende Flutter-F-Droid-Installationen beider überlieferten Signaturpfade identifizieren; native Upgrade-Pfade auf Geräten prüfen. | Update mit gleicher Package-ID, monotonem `versionCode`, passendem Signaturschlüssel und erhaltenen Nutzerdaten für jeden tatsächlich unterstützten Kanal nachgewiesen |
-| FD-05 – FluxNews-Release-SHA / finaler F-Droid-Cutover | Der Repository-Cutover von Flux nach **FluxNews** und die Ablösung der aktiven Flutter-Workflows sind abgeschlossen. Offen ist nur noch, die erste native F-Droid-Veröffentlichung auf die **explizit freigegebene FluxNews-Release-SHA** festzulegen und die finalen Metadaten darauf auszurichten. Der frühere Import-/Migrations-Commit ist **kein Release-Commit**. | Historische Flutter-Tags/Builds bleiben erreichbar; das finale Rezept und die F-Droid-Metadaten referenzieren ausschließlich die freigegebene FluxNews-Release-SHA |
-| FD-06 – Release-Gate/Publish | Erst nach den einschlägigen Abnahmen finale Android-Version, F-Droid-Quellbuild und Release-SHA freigeben. | Veröffentlichung in FluxNews und separat manuell freigegebene Einreichung; echter GitLab-Schreibpfad, offizieller F-Droid-Build, Dual-Signing-Veröffentlichung und offizieller Cutover bleiben unbestätigt |
+| FD-05 – FluxNews-Release-SHA / finaler F-Droid-Cutover | Der Repository-Cutover von Flux nach **FluxNews** ist abgeschlossen. Die erste native Einreichung in !62917 ist auf die freigegebene Release-SHA `f287a83d` ausgerichtet. | Der offizielle F-Droid-Branch übernimmt dieses Rezept; historische Flutter-Tags und -Builds bleiben erreichbar. |
+| FD-06 – Release-Gate/Publish | Das GitHub-Release ist veröffentlicht, !62917 ist eingereicht und dessen GitLab-Pipeline ist grün. | Merge in `fdroiddata` und Auslieferung der vorgesehenen Signaturvarianten über den offiziellen F-Droid-Index stehen noch aus. |
 
-## In dieser lokalen Phase ausdrücklich nicht ausgeführt
+## Historische lokale Validierung
 
-- Kein vollständiger lokaler `fdroid build`: auf ausdrückliche Anweisung
-  übersprungen; der nächste Lauf erfolgt gezielt über
-  `.github/workflows/fdroid-native.yml` mit Submodulen, Rust 1.99.1, NDK
-  `29.0.14206865` und allen drei ABIs.
+- Kein vollständiger lokaler `fdroid build`. Die oben verlinkten späteren
+  Quellbuilds liefen in GitHub Actions und GitLab CI.
 - Keine aktualisierte Android-TLS-Geräteabnahme: Es war kein Gerät oder
   Emulator verbunden; `test-transport-runtime.sh` beendete sich deshalb mit
   `No usable Android device is connected`.
 - Keine Apple-Builds oder Apple-Tests, keine vollständige GitHub-Actions-
   Matrix und keine Veröffentlichung.
 
-FD-03 ist für den genannten Flux-Release-Kandidaten technisch erfüllt, nicht pauschal für künftige FluxNews-/offizielle F-Droid-Releases. FD-04 bleibt eine reale Abnahmeprüfung und wird
-nicht durch `cargo audit`, `cargo test`, Scanner oder einen einzelnen
-F-Droid-Rezept-Build ersetzt. Der Repository-Cutover nach FluxNews ist bereits
-abgeschlossen. FD-05 bezeichnet daher nur noch die Festlegung der finalen
-FluxNews-Release-SHA und der darauf verweisenden F-Droid-Metadaten; FD-06 bleibt
-der spätere explizit autorisierte Veröffentlichungs-Gate.
+FD-04 bleibt eine Geräteabnahme und wird nicht durch `cargo audit`,
+`cargo test`, Scanner oder einen F-Droid-Rezept-Build ersetzt.
 
 Ressourcen:
 [Historischer F-Droid-Plan](../archive/migration/POST_REPLACEMENT_FOLLOWUP_PLAN.md),
