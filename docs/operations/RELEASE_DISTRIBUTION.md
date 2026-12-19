@@ -376,8 +376,13 @@ release with an Android APK. Check the
 
 For an Android build revision, validate the revision tag after publication.
 An open MR for another build of the same version still refers to its original
-release and signatures. Coordinate the replacement with the F-Droid maintainer
-before submitting the revision; `update` cannot switch the release of an MR.
+release and signatures; `update` cannot switch the release of an MR. To keep
+the review in that MR, recheck its exact head and the upstream changes against
+the validated proposal. Append a commit to the existing branch with the exact
+validated YAML and public signatures for the revision. Remove only the
+superseded build and signatures added by that MR. Confirm the new head in
+both the fork and the MR, and check the GitLab pipeline for that commit.
+See the [record for !62917](FDROID_OPEN_GATES.md#aktueller-kandidat-fluxnews-300-build-2026121801-19-dezember-2026).
 
 Use the job summary for the Merge Request link, IID and changed FluxNews files.
 The preparation artifact contains the proposed YAML, signatures and snapshot
