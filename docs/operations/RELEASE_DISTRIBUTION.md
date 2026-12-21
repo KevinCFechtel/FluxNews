@@ -374,6 +374,13 @@ release with an Android APK. Check the
 | `submit` | Runs the same checks, then requests `fdroid-submit` approval. Pushes a release-specific branch to `FDROID_GITLAB_FORK` and opens a Merge Request to `fdroid/fdroiddata:master`. An existing matching open request is reported without a second request or a branch update. |
 | `update` | Set `merge_request_iid` to the number from the **official** Merge Request URL. The workflow validates its release, fork, branch, open state and file changes; it adds a commit to the existing branch after the same checks and approval. The discussion and reviews stay on that request. |
 
+F-Droid checks stable Android tags (`android/vX.Y.Z` and
+`android/vX.Y.Z-build.<versionCode>`) using the tagged
+`Build/versions/android.properties` file. `AutoUpdateMode: None` keeps build
+recipe and developer-signature submission manual. If F-Droid has already
+updated `CurrentVersion` and `CurrentVersionCode` for a release, the workflow
+can still submit its exact recipe and signatures if the build is absent.
+
 For an Android build revision, validate the revision tag after publication.
 An open MR for another build of the same version still refers to its original
 release and signatures; `update` cannot switch the release of an MR. To keep
