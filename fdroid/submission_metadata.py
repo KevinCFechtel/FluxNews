@@ -242,7 +242,8 @@ def extend_metadata(upstream, recipe, desired, release, *, review=None):
         "CurrentVersionCode": f"CurrentVersionCode: {release.code}\n",
     })
     for key, value in NATIVE_UPDATE_POLICY.items():
-        line = f"{key}: {value}\n"
+        # fdroid rewritemeta wraps the long UpdateCheckData scalar after the space.
+        line = f"{key}: \n  {value}\n" if key == "UpdateCheckData" else f"{key}: {value}\n"
         if key in upstream.nodes:
             edits[key] = line
         else:
