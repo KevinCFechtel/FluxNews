@@ -380,6 +380,9 @@ F-Droid checks stable Android tags (`android/vX.Y.Z` and
 recipe and developer-signature submission manual. If F-Droid has already
 updated `CurrentVersion` and `CurrentVersionCode` for a release, the workflow
 can still submit its exact recipe and signatures if the build is absent.
+The source recipe also reads those values from the tagged checkout for
+Gradle, checks them against the build entry, and reads the Rust compiler
+pin from that checkout's `.github/workflows/android.yml`.
 
 For an Android build revision, validate the revision tag after publication.
 An open MR for another build of the same version still refers to its original
