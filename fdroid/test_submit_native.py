@@ -7,13 +7,14 @@ from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
-from submission_metadata import LEGACY_UPDATE_DATA, Metadata, approved_recipe, extend_metadata
+from submission_metadata import LEGACY_UPDATE_DATA, NATIVE_UPDATE_POLICY, Metadata, approved_recipe, extend_metadata
 from submission_release import (
     ABIS, APP, DEVELOPER_KEY, FDROID_KEY, Release, inputs, resolve_release,
     verify_badging, verify_checksums, verify_reproducibility, verify_signed_candidate, verify_signer,
@@ -259,17 +260,54 @@ class MetadataTests(unittest.TestCase):
         self.recipe, self.desired = approved_recipe(TEMPLATE.read_text(), RELEASE)
         self.initial = extend_metadata(self.base, self.recipe, self.desired, RELEASE)
 
-    def test_append_retains_history_and_disables_flutter_auto_checks(self):
+    def test_append_retains_history_and_uses_native_update_checks(self):
         result = Metadata(self.initial)
         self.assertIn(METADATA_SOURCE.split("Builds:\n")[1].split("\n\n")[0], self.initial)
         self.assertEqual(result.data["AllowedAPKSigningKeys"], self.base.data["AllowedAPKSigningKeys"])
         self.assertEqual(result.data["CurrentVersionCode"], CODE)
         self.assertEqual(result.data["CurrentVersion"], VERSION)
-        self.assertEqual(result.data["UpdateCheckMode"], "None")
+        self.assertEqual(result.data["AutoUpdateMode"], "None")
+        for key, value in NATIVE_UPDATE_POLICY.items():
+            self.assertEqual(result.data[key], value)
+            self.assertEqual(Metadata(TEMPLATE.read_text()).data[key], value)
         self.assertNotIn("VercodeOperation", result.data)
-        self.assertNotIn("UpdateCheckData", result.data)
         self.assertNotIn("Binaries", result.data)
         self.assertNotIn("FLUX_NATIVE_COMMIT", self.initial)
+
+    def test_native_update_check_reads_android_tags_and_committed_versions(self):
+        pattern = NATIVE_UPDATE_POLICY["UpdateCheckMode"].removeprefix("Tags ")
+        for tag in ("android/v3.0.0", "android/v3.0.0-build.2026121801"):
+            self.assertIsNotNone(re.match(pattern, tag))
+        for tag in ("v2.3.2", "ios/v3.0.0", "macos/v3.0.0", "android/v3.0.0-beta", "android/v3.0.0-build.01"):
+            self.assertIsNone(re.match(pattern, tag))
+        path, code_pattern, version_path, version_pattern = NATIVE_UPDATE_POLICY["UpdateCheckData"].split("|")
+        self.assertEqual(path, "Build/versions/android.properties")
+        self.assertEqual(version_path, ".")
+        props = f"VERSION_NAME={VERSION}\nBUILD_NUMBER={CODE}\n"
+        self.assertEqual(re.search(code_pattern, props)[1], str(CODE))
+        self.assertEqual(re.search(version_pattern, props)[1], VERSION)
+
+    def test_native_update_check_accepts_a_version_already_detected_by_fdroid(self):
+        revision = replace(RELEASE, code=CODE + 1, sha=HEAD, android_revision=True)
+        upstream = Metadata(self.initial.replace(
+            f"CurrentVersionCode: {CODE}", f"CurrentVersionCode: {revision.code}",
+        ))
+        recipe, desired = approved_recipe(TEMPLATE.read_text(), revision)
+        self.assertEqual(Metadata(extend_metadata(upstream, recipe, desired, revision)).build(revision.code), desired)
+        wrong_name = Metadata(upstream.text.replace(f"CurrentVersion: {VERSION}", "CurrentVersion: 3.2.2"))
+        with self.assertRaisesRegex(ValueError, "versionCode is not newer"):
+            extend_metadata(wrong_name, recipe, desired, revision)
+
+    def test_review_can_migrate_the_previous_disabled_update_check(self):
+        disabled_policy = {"UpdateCheckMode": "UpdateCheckMode: None\n", "UpdateCheckData": ""}
+        old_upstream = Metadata(self.base.edit(disabled_policy | {"VercodeOperation": ""}))
+        self.assertEqual(extend_metadata(old_upstream, self.recipe, self.desired, RELEASE), self.initial)
+        disabled = Metadata(Metadata(self.initial).edit(disabled_policy))
+        review = (self.base, disabled, disabled)
+        self.assertEqual(extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=review), self.initial)
+        with self.assertRaisesRegex(ValueError, "update-check policy changed"):
+            extend_metadata(self.base, self.recipe, self.desired, RELEASE,
+                            review=(self.base, disabled, Metadata(self.initial)))
 
     def test_reject_duplicate_nonmonotonic_and_scanner_exceptions(self):
         for candidate in (Metadata(self.initial), Metadata(METADATA_SOURCE.replace("2026090504", str(CODE + 1)))):

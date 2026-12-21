@@ -2914,6 +2914,8 @@ AllowedAPKSigningKeys:
   - d8e5c241fc3ed7e8b1fdcfb237e4b2680e763e3c2c1412c91ff568d6c57eabd7
 
 AutoUpdateMode: None
-UpdateCheckMode: None
+UpdateCheckMode: Tags ^android/v[0-9]+\.[0-9]+\.[0-9]+(?:-build\.[1-9][0-9]{0,9})?$
+UpdateCheckData:
+  Build/versions/android.properties|(?m)^BUILD_NUMBER=(\d+)$|.|(?m)^VERSION_NAME=([0-9]+\.[0-9]+\.[0-9]+)$
 CurrentVersion: 2.3.2
 CurrentVersionCode: 2026090504
