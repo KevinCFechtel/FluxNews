@@ -16,7 +16,7 @@ DISABLED_UPDATE_POLICY = {"UpdateCheckMode": "None"}
 NATIVE_UPDATE_POLICY = {
     "UpdateCheckMode": rf"Tags ^android/v{VERSION_PATTERN}(?:-build\.[1-9][0-9]{{0,9}})?$",
     "UpdateCheckData": (
-        r"Build/versions/android.properties|(?m)^BUILD_NUMBER=([1-9][0-9]*)$|.|"
+        r"Build/versions/android.properties|(?m)^BUILD_NUMBER=(\d+)$|.|"
         rf"(?m)^VERSION_NAME=({VERSION_PATTERN})$"
     ),
 }
