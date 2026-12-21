@@ -815,16 +815,16 @@ struct ContentView: View {
                 systemUsesAdaptiveToolbar: systemUsesAdaptiveToolbar
             )
         }
-        let legacyIPadMinimumHitTarget: CGFloat?
+        let topActionLabelLayout: IOSArticleListActionLabelLayout
         if UIDevice.current.userInterfaceIdiom == .pad,
            actionPlacement == .topBarTrailing {
             if #available(iOS 26.0, *) {
-                legacyIPadMinimumHitTarget = nil
+                topActionLabelLayout = .standard
             } else {
-                legacyIPadMinimumHitTarget = IOSArticleListActionChromeMetrics.legacyIPadMinimumHitTarget
+                topActionLabelLayout = .legacyIPadToolbar
             }
         } else {
-            legacyIPadMinimumHitTarget = nil
+            topActionLabelLayout = .standard
         }
         let usesNativeTopEdgeEffect = IOSArticleListChromePresentation.usesNativeTopEdgeEffect(
             for: articleListChromeMode,
@@ -850,7 +850,7 @@ struct ContentView: View {
             topActions: {
                 articleListActionButtons(
                     directCapacity: directActionCapacity,
-                    minimumHitTarget: legacyIPadMinimumHitTarget
+                    labelLayout: topActionLabelLayout
                 )
             },
             topAccessory: {
@@ -906,7 +906,7 @@ struct ContentView: View {
                     ) {
                         articleListActionButtons(
                             directCapacity: directActionCapacity,
-                            minimumHitTarget: 44
+                            labelLayout: .portraitDock
                         )
                     }
                 case .none:
@@ -934,18 +934,14 @@ struct ContentView: View {
                             HStack(spacing: IOSArticleListActionChromeMetrics.floatingSpacing) {
                                 articleListActionButtons(
                                     directCapacity: directActionCapacity,
-                                    minimumHitTarget: legacyIPadMinimumHitTarget
+                                    labelLayout: topActionLabelLayout
                                 )
                             }
                             .labelStyle(.iconOnly)
-                            .font(legacyIPadMinimumHitTarget == nil
-                                ? nil
-                                : .system(size: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize,
-                                          weight: .medium))
                             .padding(.horizontal, IOSArticleListActionChromeMetrics.floatingHorizontalPadding)
-                            .padding(.vertical, legacyIPadMinimumHitTarget == nil
-                                ? IOSArticleListActionChromeMetrics.floatingVerticalPadding
-                                : 0)
+                            .padding(.vertical, topActionLabelLayout == .legacyIPadToolbar
+                                ? 0
+                                : IOSArticleListActionChromeMetrics.floatingVerticalPadding)
                             .background(.regularMaterial, in: Capsule())
                         }
                     }
@@ -1011,7 +1007,7 @@ struct ContentView: View {
     @ViewBuilder
     private func articleListActionButtons(
         directCapacity: Int,
-        minimumHitTarget: CGFloat? = nil
+        labelLayout: IOSArticleListActionLabelLayout = .standard
     ) -> some View {
         Group {
             IOSSyncToolbarButton(
@@ -1020,11 +1016,11 @@ struct ContentView: View {
                     transientState: syncPresentation
                 ),
                 action: performManualSyncControlAction,
-                minimumHitTarget: minimumHitTarget
+                labelLayout: labelLayout
             )
             articleListConfigurableActionButtons(
                 directCapacity: directCapacity,
-                minimumHitTarget: minimumHitTarget
+                labelLayout: labelLayout
             )
         }
         // Consistent semantic action color across native toolbars and the
@@ -1037,7 +1033,7 @@ struct ContentView: View {
     @ViewBuilder
     private func articleListConfigurableActionButtons(
         directCapacity: Int,
-        minimumHitTarget: CGFloat? = nil
+        labelLayout: IOSArticleListActionLabelLayout
     ) -> some View {
         let resolved = IOSArticleListActionPolicy.resolvedActions(
             configuredActions: articleListActionPreferences.actions,
@@ -1051,32 +1047,18 @@ struct ContentView: View {
         ForEach(resolved.direct) { action in
             articleListActionButton(
                 action,
-                minimumHitTarget: minimumHitTarget
+                labelLayout: labelLayout
             )
         }
         articleListMoreMenu(
             overflowActions: resolved.overflow,
-            minimumHitTarget: minimumHitTarget
+            labelLayout: labelLayout
         )
-    }
-
-    @ViewBuilder
-    private func articleListActionIcon(
-        _ symbolName: String,
-        minimumHitTarget: CGFloat?
-    ) -> some View {
-        Image(systemName: symbolName)
-            .frame(
-                width: minimumHitTarget == nil ? 24 : IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize,
-                height: minimumHitTarget == nil ? 24 : IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize
-            )
-            .frame(minWidth: minimumHitTarget, minHeight: minimumHitTarget)
-            .contentShape(Rectangle())
     }
 
     private func articleListActionButton(
         _ action: IOSBottomAction,
-        minimumHitTarget: CGFloat? = nil
+        labelLayout: IOSArticleListActionLabelLayout
     ) -> some View {
         Group {
             switch action {
@@ -1087,16 +1069,14 @@ struct ContentView: View {
                     transientState: syncPresentation
                 ),
                 action: performManualSyncControlAction,
-                minimumHitTarget: minimumHitTarget
+                labelLayout: labelLayout
             )
 
         case .filterAndSort:
             Menu {
                 filterAndSortMenuContent
             } label: {
-                Label("Filter and Sort", systemImage: action.symbolName)
-                    .frame(minWidth: minimumHitTarget, minHeight: minimumHitTarget)
-                    .contentShape(Rectangle())
+                articleListActionMenuLabel("Filter and Sort", systemImage: action.symbolName, layout: labelLayout)
             }
             .accessibilityIdentifier("articleList.filterSort")
 
@@ -1104,7 +1084,7 @@ struct ContentView: View {
             Button {
                 newsreaderStore.setUnreadOnly(!newsreaderStore.unreadOnly)
             } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(
                 newsreaderStore.unreadOnly
@@ -1117,7 +1097,7 @@ struct ContentView: View {
             Button {
                 newsreaderStore.setNewestFirst(!newsreaderStore.newestFirst)
             } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(
                 newsreaderStore.newestFirst
@@ -1128,42 +1108,42 @@ struct ContentView: View {
 
         case .search:
             Button(action: openSearch) {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityIdentifier("articleList.search")
 
         case .markAllRead:
             Button { presentMarkReadConfirmation(.read) } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityIdentifier("articleList.markAllRead")
 
         case .markAllReadAndNext:
             Button { presentMarkReadConfirmation(.readAndNext) } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityIdentifier("articleList.markAllReadAndNext")
 
         case .listeningList:
             Button(action: openListeningList) {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityIdentifier("articleList.listeningList")
 
         case .nowPlaying:
             Button { nowPlayingPresented = true } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel("Now Playing")
             .accessibilityIdentifier("articleList.nowPlaying")
 
         case .settings:
             Button { settingsPresented = true } label: {
-                articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)
+                articleListActionIcon(action.symbolName, layout: labelLayout)
             }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityIdentifier("articleList.settings")
@@ -1197,19 +1177,37 @@ struct ContentView: View {
     @ViewBuilder
     private func articleListMoreMenu(
         overflowActions: [IOSBottomAction],
-        minimumHitTarget: CGFloat? = nil
+        labelLayout: IOSArticleListActionLabelLayout
     ) -> some View {
         Menu {
             ForEach(overflowActions) { action in
                 overflowMenuItem(action)
             }
         } label: {
-            Label("More", systemImage: IOSBottomAction.more.symbolName)
-                .frame(minWidth: minimumHitTarget, minHeight: minimumHitTarget)
-                .contentShape(Rectangle())
+            articleListActionMenuLabel("More", systemImage: IOSBottomAction.more.symbolName, layout: labelLayout)
         }
         .accessibilityLabel(String(localized: "More"))
         .accessibilityIdentifier("articleList.more")
+    }
+
+    private func articleListActionMenuLabel(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        layout: IOSArticleListActionLabelLayout
+    ) -> some View {
+        Group {
+            if layout == .legacyIPadToolbar {
+                Label {
+                    Text(title)
+                } icon: {
+                    articleListActionIcon(systemImage, layout: layout)
+                }
+            } else {
+                Label(title, systemImage: systemImage)
+            }
+        }
+        .frame(minWidth: layout.minimumHitTarget, minHeight: layout.minimumHitTarget)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -2064,20 +2062,32 @@ extension ContentView {
     }
 }
 
+@MainActor
+private func articleListActionIcon(
+    _ symbolName: String,
+    layout: IOSArticleListActionLabelLayout
+) -> some View {
+    Group {
+        if layout == .legacyIPadToolbar {
+            Image(systemName: symbolName)
+                .font(.system(size: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, weight: .medium))
+        } else {
+            Image(systemName: symbolName)
+        }
+    }
+    .frame(width: layout.iconFrameSize, height: layout.iconFrameSize)
+    .frame(minWidth: layout.minimumHitTarget, minHeight: layout.minimumHitTarget)
+    .contentShape(Rectangle())
+}
+
 private struct IOSSyncToolbarButton: View {
     let state: IOSSyncButtonPresentation.State
     let action: () -> Void
-    var minimumHitTarget: CGFloat? = nil
+    let labelLayout: IOSArticleListActionLabelLayout
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: IOSSyncButtonPresentation.symbolName(for: state))
-                .frame(
-                    width: minimumHitTarget == nil ? 24 : IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize,
-                    height: minimumHitTarget == nil ? 24 : IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize
-                )
-                .frame(minWidth: minimumHitTarget, minHeight: minimumHitTarget)
-                .contentShape(Rectangle())
+            articleListActionIcon(IOSSyncButtonPresentation.symbolName(for: state), layout: labelLayout)
         }
         .accessibilityLabel(IOSSyncButtonPresentation.accessibilityLabel(for: state))
         .accessibilityValue(IOSSyncButtonPresentation.accessibilityValue(for: state))

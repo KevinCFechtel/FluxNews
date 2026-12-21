@@ -139,15 +139,38 @@ enum IOSArticleListChromePresentation {
 
 enum IOSArticleListActionChromeMetrics {
     static let legacyIPadMinimumHitTarget: CGFloat = 44
-    static let legacyIPadIconPointSize: CGFloat = 26
-    static let legacyIPadIconFrameSize: CGFloat = 28
+    static let legacyIPadIconPointSize: CGFloat = 20
+    static let legacyIPadIconFrameSize: CGFloat = 24
     static let floatingHorizontalPadding: CGFloat = 8
     static let floatingVerticalPadding: CGFloat = 5
     static let floatingSpacing: CGFloat = 6
 }
 
+enum IOSArticleListActionLabelLayout: Equatable {
+    case standard
+    case legacyIPadToolbar
+    case portraitDock
+
+    var iconFrameSize: CGFloat {
+        switch self {
+        case .standard: 24
+        case .legacyIPadToolbar: IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize
+        case .portraitDock: 28
+        }
+    }
+
+    var minimumHitTarget: CGFloat? {
+        switch self {
+        case .standard: nil
+        case .legacyIPadToolbar: IOSArticleListActionChromeMetrics.legacyIPadMinimumHitTarget
+        case .portraitDock: 44
+        }
+    }
+}
+
 enum IOSArticleListTitleCapsuleMetrics {
     static let legacyIPadMinimumTitleHeight: CGFloat = 44
+    static let legacyIPadMinimumBrandMarkSize: CGFloat = 28
     /// The title capsule is deliberately outside UINavigationBar chrome. These
     /// insets create a small transparent floating row without registering the
     /// capsule as a scroll-edge element.
@@ -291,7 +314,7 @@ private struct ArticleListTitleCapsule: View {
             return UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
         case .regularToolbar:
             return prominentLegacyIPad
-                ? max(IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize,
+                ? max(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumBrandMarkSize,
                       UIFont.preferredFont(forTextStyle: .headline).lineHeight)
                 : UIFont.preferredFont(forTextStyle: .subheadline).lineHeight
         case .inline:
