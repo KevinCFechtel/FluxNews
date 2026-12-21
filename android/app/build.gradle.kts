@@ -206,7 +206,7 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation(project(":rustls-platform-verifier"))
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
