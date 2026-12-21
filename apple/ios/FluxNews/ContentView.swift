@@ -2022,21 +2022,22 @@ extension ContentView {
 
     @ViewBuilder
     private func readerView(for article: ArticleSummary) -> some View {
-        VStack(spacing: 0) {
-            ReaderArticleHeader(article: article)
-            Group {
+        ScrollView {
+            VStack(spacing: 0) {
+                ReaderArticleHeader(article: article)
                 if readerIsLoading {
                     ProgressView("Loading article...")
+                        .padding(.vertical, 24)
                 } else if let readerErrorMessage {
                     ContentUnavailableView("Unable to load article", systemImage: "exclamationmark.triangle", description: Text(readerErrorMessage))
                 } else if let readerDocument {
-                    ScrollView { ReaderDocumentContent(document: readerDocument, openOriginal: { openOriginal(article) }) }
+                    ReaderDocumentContent(document: readerDocument, openOriginal: { openOriginal(article) })
                 } else {
                     ContentUnavailableView("No article selected", systemImage: "doc.text")
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .id(readerGeneration)
         .environment(\.openURL, OpenURLAction { url in
             UIApplication.shared.open(url, options: [:])
             return .handled
