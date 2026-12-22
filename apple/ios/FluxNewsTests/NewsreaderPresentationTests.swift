@@ -866,6 +866,10 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.minimumHitTarget, 44)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, 20)
         XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.iconFrameSize, 24)
+        XCTAssertEqual(
+            IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight,
+            IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight
+        )
         XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight, 44)
         XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumBrandMarkSize, 28)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.floatingHorizontalPadding, 8)
@@ -1325,6 +1329,9 @@ final class NewsreaderPresentationTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(source.contains("labelLayout: actionLabelLayout"))
+        XCTAssertTrue(source.contains("toolbarActionBar(labelLayout: actionLabelLayout)"))
+        XCTAssertTrue(source.contains(".buttonStyle(.plain)"))
+        XCTAssertTrue(source.contains(".frame(height: IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight)"))
         XCTAssertNotNil(source.range(
             of: #"ToolbarItemGroup\(placement: \.bottomBar\)\s*\{\s*articleListActionButtons\(\s*directCapacity: directActionCapacity,\s*labelLayout: actionLabelLayout"#,
             options: .regularExpression
