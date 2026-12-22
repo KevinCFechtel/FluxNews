@@ -139,7 +139,6 @@ enum IOSArticleListChromePresentation {
 
 enum IOSArticleListActionChromeMetrics {
     static let legacyIPadMinimumHitTarget: CGFloat = 44
-    static let legacyIPadActionBarHeight = IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight
     static let legacyIPadIconPointSize: CGFloat = 20
     static let legacyIPadIconFrameSize: CGFloat = 24
     static let floatingHorizontalPadding: CGFloat = 8

@@ -929,45 +929,22 @@ struct ContentView: View {
                         }
                     } else {
                         ToolbarItem(placement: .topBarTrailing) {
-                            toolbarActionBar(labelLayout: actionLabelLayout) {
+                            HStack(spacing: IOSArticleListActionChromeMetrics.floatingSpacing) {
                                 articleListActionButtons(
                                     directCapacity: directActionCapacity,
                                     labelLayout: actionLabelLayout
                                 )
                             }
+                            .labelStyle(.iconOnly)
+                            .padding(.horizontal, IOSArticleListActionChromeMetrics.floatingHorizontalPadding)
+                            .padding(.vertical, actionLabelLayout == .legacyIPadToolbar
+                                ? 0
+                                : IOSArticleListActionChromeMetrics.floatingVerticalPadding)
+                            .background(.regularMaterial, in: Capsule())
                         }
                     }
                 }
             }
-    }
-
-    @ViewBuilder
-    private func toolbarActionBar<Actions: View>(
-        labelLayout: IOSArticleListActionLabelLayout,
-        @ViewBuilder actions: () -> Actions
-    ) -> some View {
-        if labelLayout == .legacyIPadToolbar {
-            HStack(spacing: IOSArticleListActionChromeMetrics.floatingSpacing) {
-                actions()
-            }
-            .labelStyle(.iconOnly)
-            // The toolbar must not add its own button and menu padding around
-            // the already 44-point labels; that made the action capsule larger
-            // than the matching title capsule.
-            .buttonStyle(.plain)
-            .padding(.horizontal, IOSArticleListActionChromeMetrics.floatingHorizontalPadding)
-            .frame(height: IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight)
-            .background(.regularMaterial, in: Capsule())
-            .fixedSize(horizontal: true, vertical: false)
-        } else {
-            HStack(spacing: IOSArticleListActionChromeMetrics.floatingSpacing) {
-                actions()
-            }
-            .labelStyle(.iconOnly)
-            .padding(.horizontal, IOSArticleListActionChromeMetrics.floatingHorizontalPadding)
-            .padding(.vertical, IOSArticleListActionChromeMetrics.floatingVerticalPadding)
-            .background(.regularMaterial, in: Capsule())
-        }
     }
 
     private var miniPlayerIsVisible: Bool {
