@@ -1324,14 +1324,43 @@ final class NewsreaderPresentationTests: XCTestCase {
             contentsOf: iosDirectory.appendingPathComponent("FluxNews/ContentView.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(source.contains("labelLayout: topActionLabelLayout"))
+        XCTAssertTrue(source.contains("labelLayout: actionLabelLayout"))
+        XCTAssertNotNil(source.range(
+            of: #"ToolbarItemGroup\(placement: \.bottomBar\)\s*\{\s*articleListActionButtons\(\s*directCapacity: directActionCapacity,\s*labelLayout: actionLabelLayout"#,
+            options: .regularExpression
+        ))
         XCTAssertTrue(source.contains(".frame(minWidth: layout.minimumHitTarget, minHeight: layout.minimumHitTarget)"))
         XCTAssertTrue(source.contains("articleListActionIcon(action.symbolName, layout: labelLayout)"))
         XCTAssertTrue(source.contains("articleListActionIcon(IOSSyncButtonPresentation.symbolName(for: state), layout: labelLayout)"))
         XCTAssertTrue(source.contains("articleListActionMenuLabel(\"Filter and Sort\", systemImage: action.symbolName, layout: labelLayout)"))
         XCTAssertTrue(source.contains("articleListActionMenuLabel(\"More\", systemImage: IOSBottomAction.more.symbolName, layout: labelLayout)"))
         XCTAssertTrue(source.contains("articleListActionIcon(systemImage, layout: layout)"))
-        XCTAssertTrue(source.contains("size: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize"))
+    }
+
+    @MainActor
+    func testLegacyIPadActionGlyphsIgnoreInheritedFontAndSymbolScale() throws {
+        let symbols = [
+            IOSSyncButtonPresentation.symbolName(for: .idle),
+            IOSBottomAction.filterAndSort.symbolName,
+            IOSBottomAction.more.symbolName,
+        ]
+        for symbol in symbols {
+            func render(fontSize: CGFloat, imageScale: Image.Scale) throws -> Data {
+                let icon = articleListActionIcon(symbol, layout: .legacyIPadToolbar)
+                    .font(.system(size: fontSize))
+                    .imageScale(imageScale)
+                    .foregroundStyle(.black)
+                let image = try XCTUnwrap(ImageRenderer(content: icon).uiImage)
+                XCTAssertEqual(image.size, CGSize(width: 44, height: 44), symbol)
+                return try XCTUnwrap(image.pngData())
+            }
+
+            XCTAssertEqual(
+                try render(fontSize: 12, imageScale: .small),
+                try render(fontSize: 40, imageScale: .large),
+                symbol
+            )
+        }
     }
 
     func testLegacyIPadCollapsedTitleIsProminentWithoutMovingToolbar() throws {

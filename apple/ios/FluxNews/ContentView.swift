@@ -801,7 +801,6 @@ struct ContentView: View {
         systemPrefersVerticalToolbar: Bool
     ) -> some View {
         // Keep iPad actions in their established native navigation-bar position.
-        // Only the pre-iPadOS-26 custom group needs explicit visual/hit sizing.
         let actionPlacement: IOSArticleListActionPlacement = if
             UIDevice.current.userInterfaceIdiom == .pad,
             articleListChromeMode == .persistentSplit
@@ -815,16 +814,14 @@ struct ContentView: View {
                 systemUsesAdaptiveToolbar: systemUsesAdaptiveToolbar
             )
         }
-        let topActionLabelLayout: IOSArticleListActionLabelLayout
-        if UIDevice.current.userInterfaceIdiom == .pad,
-           actionPlacement == .topBarTrailing {
-            if #available(iOS 26.0, *) {
-                topActionLabelLayout = .standard
-            } else {
-                topActionLabelLayout = .legacyIPadToolbar
-            }
+        let actionLabelLayout: IOSArticleListActionLabelLayout
+        if #available(iOS 26.0, *) {
+            actionLabelLayout = .standard
         } else {
-            topActionLabelLayout = .standard
+            // A narrow iPad window can use the bottom bar or mini-player dock.
+            actionLabelLayout = UIDevice.current.userInterfaceIdiom == .pad
+                ? .legacyIPadToolbar
+                : .standard
         }
         let usesNativeTopEdgeEffect = IOSArticleListChromePresentation.usesNativeTopEdgeEffect(
             for: articleListChromeMode,
@@ -850,7 +847,7 @@ struct ContentView: View {
             topActions: {
                 articleListActionButtons(
                     directCapacity: directActionCapacity,
-                    labelLayout: topActionLabelLayout
+                    labelLayout: actionLabelLayout
                 )
             },
             topAccessory: {
@@ -906,7 +903,7 @@ struct ContentView: View {
                     ) {
                         articleListActionButtons(
                             directCapacity: directActionCapacity,
-                            labelLayout: .portraitDock
+                            labelLayout: actionLabelLayout == .legacyIPadToolbar ? .legacyIPadToolbar : .portraitDock
                         )
                     }
                 case .none:
@@ -918,7 +915,8 @@ struct ContentView: View {
                    !miniPlayerIsVisible {
                     ToolbarItemGroup(placement: .bottomBar) {
                         articleListActionButtons(
-                            directCapacity: directActionCapacity
+                            directCapacity: directActionCapacity,
+                            labelLayout: actionLabelLayout
                         )
                     }
                 }
@@ -934,12 +932,12 @@ struct ContentView: View {
                             HStack(spacing: IOSArticleListActionChromeMetrics.floatingSpacing) {
                                 articleListActionButtons(
                                     directCapacity: directActionCapacity,
-                                    labelLayout: topActionLabelLayout
+                                    labelLayout: actionLabelLayout
                                 )
                             }
                             .labelStyle(.iconOnly)
                             .padding(.horizontal, IOSArticleListActionChromeMetrics.floatingHorizontalPadding)
-                            .padding(.vertical, topActionLabelLayout == .legacyIPadToolbar
+                            .padding(.vertical, actionLabelLayout == .legacyIPadToolbar
                                 ? 0
                                 : IOSArticleListActionChromeMetrics.floatingVerticalPadding)
                             .background(.regularMaterial, in: Capsule())
@@ -1202,6 +1200,7 @@ struct ContentView: View {
                 } icon: {
                     articleListActionIcon(systemImage, layout: layout)
                 }
+                .labelStyle(.iconOnly)
             } else {
                 Label(title, systemImage: systemImage)
             }
@@ -2063,14 +2062,29 @@ extension ContentView {
 }
 
 @MainActor
-private func articleListActionIcon(
+func articleListActionIcon(
     _ symbolName: String,
     layout: IOSArticleListActionLabelLayout
 ) -> some View {
     Group {
         if layout == .legacyIPadToolbar {
-            Image(systemName: symbolName)
-                .font(.system(size: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, weight: .medium))
+            let configuration = UIImage.SymbolConfiguration(
+                pointSize: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize,
+                weight: .medium,
+                scale: .medium
+            )
+            if let symbol = UIImage(systemName: symbolName, withConfiguration: configuration) {
+                // Use the configured image dimensions so the toolbar's font
+                // and symbol scale cannot enlarge the glyph.
+                Image(uiImage: symbol)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(
+                        width: min(symbol.size.width, layout.iconFrameSize),
+                        height: min(symbol.size.height, layout.iconFrameSize)
+                    )
+            }
         } else {
             Image(systemName: symbolName)
         }
