@@ -864,8 +864,12 @@ final class NewsreaderPresentationTests: XCTestCase {
 
     func testFloatingActionGroupUsesStableCapsuleMetrics() {
         XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.minimumHitTarget, 44)
-        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, 20)
-        XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.iconFrameSize, 24)
+        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, 17)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.iconFrameSize, 20)
+        XCTAssertEqual(
+            IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight,
+            IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight
+        )
         XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight, 44)
         XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumBrandMarkSize, 28)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.floatingHorizontalPadding, 8)
@@ -1325,6 +1329,7 @@ final class NewsreaderPresentationTests: XCTestCase {
             encoding: .utf8
         )
         XCTAssertTrue(source.contains("labelLayout: actionLabelLayout"))
+        XCTAssertTrue(source.contains(".frame(height: actionLabelLayout == .legacyIPadToolbar"))
         XCTAssertFalse(source.contains("toolbarActionBar("))
         XCTAssertFalse(source.contains(".buttonStyle(.plain)"))
         XCTAssertNotNil(source.range(

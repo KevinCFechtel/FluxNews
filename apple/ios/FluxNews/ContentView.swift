@@ -940,6 +940,9 @@ struct ContentView: View {
                             .padding(.vertical, actionLabelLayout == .legacyIPadToolbar
                                 ? 0
                                 : IOSArticleListActionChromeMetrics.floatingVerticalPadding)
+                            .frame(height: actionLabelLayout == .legacyIPadToolbar
+                                ? IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight
+                                : nil)
                             .background(.regularMaterial, in: Capsule())
                         }
                     }
