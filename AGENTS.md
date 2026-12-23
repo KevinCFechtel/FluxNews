@@ -2,7 +2,7 @@
 
 ## Goal
 
-Build Flux toward one shared Rust core consumed by native macOS, iOS, and Android clients.
+Build FluxNews toward one shared Rust core consumed by native macOS, iOS, and Android clients.
 Prioritize durable product value. Avoid temporary architectures, compatibility layers, PoCs, migrations, or refactors that are expected to be replaced shortly afterward.
 
 The human developer owns product and architecture decisions. Do not silently introduce or reopen major design choices.
@@ -39,7 +39,7 @@ A UI interaction may call a core domain operation, but the core API must not be 
 
 ## Repository and Build Layout
 
-The shared Rust workspace lives under `core/`. `core/Cargo.toml` is the authoritative workspace manifest and `core/Cargo.lock` is the single tracked lockfile for that workspace. Platform clients live alongside the shared core under `apple/macos/`, `apple/ios/`, and the Phase-E `android/` client when implementation creates it. Do not move the Rust workspace back to the repository root or introduce duplicate workspace/lockfile layouts without a concrete requirement.
+The shared Rust workspace lives under `core/`. `core/Cargo.toml` is the authoritative workspace manifest and `core/Cargo.lock` is the single tracked lockfile for that workspace. Platform clients live alongside the shared core under `apple/macos/`, `apple/ios/`, and `android/`. Do not move the Rust workspace back to the repository root or introduce duplicate workspace/lockfile layouts without a concrete requirement.
 
 For Apple platforms, the canonical UniFFI packaging path is `apple/Build/build-uniffi.sh`; it produces the macOS and iOS XCFramework slices plus the generated Swift binding source. For macOS, `apple/macos/Build/build-uniffi.sh` consumes that package for the established `build-app.sh` development path; outside-store Developer ID distribution uses `release-developer-id.sh`, while App Store distribution uses the dedicated archive/export scripts. Preserve these validated paths unless a concrete implementation requirement makes a change necessary; do not replace them with parallel or temporary build/release mechanisms.
 
@@ -64,7 +64,7 @@ Agents must:
 
 * follow `docs/current/MEDIA_CORE.md` as the current frozen media architecture;
 * implement only the requested Phase B step or sub-step;
-* reuse existing Flux architecture, storage, sync, mutation, retention, and UniFFI patterns where applicable;
+* reuse existing FluxNews architecture, storage, sync, mutation, retention, and UniFFI patterns where applicable;
 * not redesign or re-open frozen Phase B decisions during implementation;
 * not copy the legacy Flutter FluxNews media architecture as a technical template; it may only be used as a behavioral reference;
 * preserve local-first behavior: playback, downloads, and SavedMedia must remain functional without optional Saved Media Sync;
@@ -76,7 +76,7 @@ If the current implementation appears to contradict the Phase B contract, do not
 2. the current implementation behavior or constraint;
 3. why both cannot be satisfied as written.
 
-Only escalate genuine contract contradictions. Normal implementation details explicitly left open by the contract should be resolved consistently with the existing Flux codebase.
+Only escalate genuine contract contradictions. Normal implementation details explicitly left open by the contract should be resolved consistently with the existing FluxNews codebase.
 
 
 ## Phase E — Native Android
