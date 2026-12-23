@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -328,42 +329,58 @@ internal fun AndroidArticleReaderOverlay(
                     shadowElevation = if (compactPortrait) 0.dp else 12.dp,
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        ReaderHeader(
+                        ReaderHeaderActions(
                             article = article,
                             onClose = ::dismissReader,
                             onOpenOriginal = { onOpenOriginal(article) },
                         )
-                        HorizontalDivider()
-                        when {
-                            state.loading -> {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator()
-                                }
-                            }
-                            state.errorMessage != null -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Text(
-                                        stringResource(R.string.audit_reader_load_fail),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    Button(onClick = { onOpenOriginal(article) }) {
-                                        Text(stringResource(R.string.reader_open_original))
+                        val scrollState = key(article.id, state.requestGeneration) {
+                            rememberScrollState()
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState),
+                        ) {
+                            ReaderArticleHeading(article)
+                            HorizontalDivider()
+                            when {
+                                state.loading -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 32.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
                                     }
                                 }
-                            }
-                            state.document != null -> {
-                                AndroidReaderDocumentContent(
-                                    document = state.document!!,
-                                    onOpenOriginal = { onOpenOriginal(article) },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                                state.errorMessage != null -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.audit_reader_load_fail),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        Button(onClick = { onOpenOriginal(article) }) {
+                                            Text(stringResource(R.string.reader_open_original))
+                                        }
+                                    }
+                                }
+                                state.document != null -> {
+                                    AndroidReaderDocumentContent(
+                                        document = state.document!!,
+                                        onOpenOriginal = { onOpenOriginal(article) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        scrollable = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -374,11 +391,37 @@ internal fun AndroidArticleReaderOverlay(
 }
 
 @Composable
-private fun ReaderHeader(
+private fun ReaderHeaderActions(
     article: ArticleSummary,
     onClose: () -> Unit,
     onOpenOriginal: () -> Unit,
 ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, top = 16.dp, end = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            article.feedTitle,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onOpenOriginal) {
+            Text(stringResource(R.string.reader_original))
+        }
+        IconButton(onClick = onClose) {
+            Icon(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.reader_close_article),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderArticleHeading(article: ArticleSummary) {
     val context = LocalContext.current
     val published = remember(article.publishedAt) {
         parseArticlePublishedAtMillis(article.publishedAt)?.let { millis ->
@@ -389,29 +432,9 @@ private fun ReaderHeader(
         } ?: article.publishedAt
     }
     Column(
-        modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 12.dp, bottom = 16.dp),
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                article.feedTitle,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            TextButton(onClick = onOpenOriginal) {
-                Text(stringResource(R.string.reader_original))
-            }
-            IconButton(onClick = onClose) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_close),
-                    contentDescription = stringResource(R.string.reader_close_article),
-                )
-            }
-        }
         Text(
             article.title,
             style = MaterialTheme.typography.headlineSmall,
@@ -434,11 +457,15 @@ internal fun AndroidReaderDocumentContent(
     document: ReaderDocument,
     onOpenOriginal: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
 ) {
+    val contentModifier = if (scrollable) {
+        modifier.verticalScroll(rememberScrollState())
+    } else {
+        modifier
+    }
     Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+        modifier = contentModifier.padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ReaderBlocks(document.blocks)
