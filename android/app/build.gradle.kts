@@ -184,7 +184,7 @@ baselineProfile {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.browser:browser:1.10.0")
@@ -194,7 +194,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     add("developmentImplementation", "androidx.car.app:app:1.9.0-alpha04")
-    add("developmentImplementation", "androidx.car.app:app-projected:1.9.0-alpha03")
+    add("developmentImplementation", "androidx.car.app:app-projected:1.9.0-alpha04")
     add("developmentImplementation", "androidx.media:media:1.8.0")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.compose.material3:material3")
@@ -206,7 +206,7 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation(project(":rustls-platform-verifier"))
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

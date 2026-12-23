@@ -18,8 +18,7 @@ SOURCE = """Builds:
     rm:
       - Archived/Flutter
     gradleprops:
-      - fluxBuildVersionCode=2026101801
-      - fluxBuildVersionName=3.0.0
+      - fluxAndroidIncludeArmv7=1
 
 AllowedAPKSigningKeys:
   - historical-key
@@ -35,7 +34,8 @@ class Tests(unittest.TestCase):
         self.assertIn("commit: " + SHA, updated)
         self.assertIn("submodules: true", updated)
         self.assertIn("    rm:\n      - Archived/Flutter\n", updated)
-        self.assertIn("fluxBuildVersionCode=2026102001", updated)
+        self.assertIn("  - versionName: 3.1.0\n    versionCode: 2026102001\n", updated)
+        self.assertIn("      - fluxAndroidIncludeArmv7=1\n", updated)
         self.assertEqual(updated, prepare(updated, "3.1.0", 2026102001, SHA))
     def test_reject_ambiguous(self):
         for source in [SOURCE.replace(MARKER, ""), SOURCE + MARKER, SOURCE.replace("    subdir: android", "")]:

@@ -35,8 +35,6 @@ def native_recipe(text, name, number, sha):
         r"(?m)^  - versionName: [^\n]+$": f"  - versionName: {name}",
         r"(?m)^    versionCode: [^\n]+$": f"    versionCode: {number}",
         r"(?m)^    commit: [^\n]+$": f"    commit: {sha}",
-        r"(?m)^      - fluxBuildVersionCode=[^\n]+$": f"      - fluxBuildVersionCode={number}",
-        r"(?m)^      - fluxBuildVersionName=[^\n]+$": f"      - fluxBuildVersionName={name}",
     }
     for pattern, replacement in updates.items():
         native, count = re.subn(pattern, lambda _: replacement, native)

@@ -191,28 +191,44 @@ private struct IOSFluxNewsHeadlinesView: View {
     @Environment(\.colorScheme) private var colorScheme
     let entry: FluxNewsWidgetEntry
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) { header; content }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .containerBackground(for: .widget) { Color.clear }
+        VStack(alignment: .leading, spacing: 8) {
+            header
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .containerBackground(for: .widget) { Color.clear }
     }
     private var header: some View {
         HStack(spacing: 6) {
             FluxNewsWidgetBrandIcon()
-            Text(title).font(.headline).lineLimit(1)
-            Spacer()
-            Text("\(entry.model.count)").font(.headline.monospacedDigit())
-            Text(LocalizedStringKey(entry.model.countLabel)).font(.caption).foregroundStyle(.secondary)
+                .frame(width: 22, height: 22)
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Text("\(entry.model.count)").font(.headline.monospacedDigit())
+                Text(LocalizedStringKey(entry.model.countLabel)).font(.caption).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
     @ViewBuilder private var content: some View {
         switch entry.model.state {
         case .ready, .empty:
-            if entry.model.articles.isEmpty { Text(emptyStateText).foregroundStyle(.secondary) }
-            else { articleColumn(entry.model.latestArticles(limit: HeadlinesPresentation.iOSCapacity(for: family))) }
-        case .noAccount: fallback("Open FluxNews to configure")
-        case .awaitingSuccessfulSync: fallback("Waiting for first successful sync")
-        case .missingSnapshot, .corruptSnapshot: fallback("No widget data available")
-        case let .unavailableSelection(message): fallback(message)
+            if entry.model.articles.isEmpty {
+                statusMessage(emptyStateText)
+            } else {
+                articleColumn(entry.model.latestArticles(limit: HeadlinesPresentation.iOSCapacity(for: family)))
+            }
+        case .noAccount: statusMessage("Open FluxNews to configure")
+        case .awaitingSuccessfulSync: statusMessage("Waiting for first successful sync")
+        case .missingSnapshot, .corruptSnapshot: statusMessage("No widget data available")
+        case let .unavailableSelection(message): statusMessage(LocalizedStringKey(message))
         }
     }
     private func articleColumn(_ articles: [WidgetSnapshotV1.Article]) -> some View {
@@ -230,7 +246,13 @@ private struct IOSFluxNewsHeadlinesView: View {
             }
         }
     }
-    private func fallback(_ text: String) -> some View { Text(LocalizedStringKey(text)).font(.subheadline).foregroundStyle(.secondary) }
+    private func statusMessage(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
     private var emptyStateText: LocalizedStringKey {
         switch entry.model.countLabel {
         case "bookmarked": "No bookmarks"

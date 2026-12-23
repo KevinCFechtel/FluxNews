@@ -2,7 +2,7 @@
 
 import yaml
 
-from prepare_native_recipe import native_recipe
+from prepare_native_recipe import VERSION_PATTERN, native_recipe
 from submission_release import DEVELOPER_KEY, FDROID_KEY, require
 
 DISPLAY_FIELDS = {
@@ -12,6 +12,14 @@ DISPLAY_FIELDS = {
 CURRENT = {"CurrentVersion", "CurrentVersionCode"}
 POLICY = {"UpdateCheckMode", "UpdateCheckData", "VercodeOperation"}
 LEGACY_UPDATE_DATA = r"pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+"
+DISABLED_UPDATE_POLICY = {"UpdateCheckMode": "None"}
+NATIVE_UPDATE_POLICY = {
+    "UpdateCheckMode": rf"Tags ^android/v{VERSION_PATTERN}(?:-build\.[1-9][0-9]{{0,9}})?$",
+    "UpdateCheckData": (
+        r"Build/versions/android.properties|(?m)^BUILD_NUMBER=(\d+)$|.|"
+        rf"(?m)^VERSION_NAME=({VERSION_PATTERN})$"
+    ),
+}
 REPO = "https://github.com/KevinCFechtel/FluxNews.git"
 MISSING = object()
 
@@ -134,23 +142,28 @@ def changed_fields(before, after):
             if before.get(key, MISSING) != after.get(key, MISSING)}
 
 
+def update_check_policy(data):
+    return {key: data[key] for key in POLICY & data.keys()}
+
+
 def carry_review_edits(upstream, base, branch, previous, desired, release):
     build = branch.build(release.code)
-    previous = previous.build(release.code)
+    previous_build = previous.build(release.code)
     build_identity(build, release)
-    build_identity(previous, release)
+    build_identity(previous_build, release)
     require(
         [item for item in branch.data["Builds"] if item is not build] == base.data["Builds"],
         "Merge request modifies historical builds or adds an unrelated build",
     )
+    reviewed_policy = update_check_policy(branch.data)
     require(
         branch.data["CurrentVersion"] == release.version
         and branch.data["CurrentVersionCode"] == release.code
-        and branch.data["UpdateCheckMode"] == "None"
-        and not {"UpdateCheckData", "VercodeOperation"} & branch.data.keys(),
-        "Merge request version or manual update policy changed unexpectedly",
+        and (reviewed_policy == NATIVE_UPDATE_POLICY
+             or reviewed_policy == DISABLED_UPDATE_POLICY == update_check_policy(previous.data)),
+        "Merge request version or update-check policy changed unexpectedly",
     )
-    for key in changed_fields(previous, build):
+    for key in changed_fields(previous_build, build):
         require(build.get(key, MISSING) == desired.get(key, MISSING),
                 f"Merge request changed recipe field {key!r}; incorporate the review edit on main first")
     structural = {"Builds"} | CURRENT | POLICY
@@ -187,12 +200,25 @@ def verify_reviewed_recipe_text(base, branch, previous, proposed, release):
     if original_order != reviewed_order:
         require(reviewed_order == [key for key in desired if key in shared],
                 "Merge request reordered recipe fields; incorporate the review edit on main first")
+    for key in POLICY:
+        before, edited, approved = (
+            metadata.field_text(key) if key in metadata.nodes else ""
+            for metadata in (previous, branch, proposed)
+        )
+        require(edited in (before, approved),
+                f"Merge request changed {key} text; incorporate the review edit on main first")
 
 
 def extend_metadata(upstream, recipe, desired, release, *, review=None):
     data = upstream.data
+    update_policy = update_check_policy(data)
+    detected_release = (
+        update_policy == NATIVE_UPDATE_POLICY
+        and data["CurrentVersionCode"] == release.code
+        and data["CurrentVersion"] == release.version
+    )
     require(
-        type(data["CurrentVersionCode"]) is int and release.code > data["CurrentVersionCode"]
+        type(data["CurrentVersionCode"]) is int and (release.code > data["CurrentVersionCode"] or detected_release)
         and all(
             build["versionCode"] < release.code and build.get("commit") != release.sha
             and (build["versionName"] != release.version
@@ -202,19 +228,28 @@ def extend_metadata(upstream, recipe, desired, release, *, review=None):
         "Release version or source already exists, or versionCode is not newer than upstream",
     )
     require(
-        data.get("UpdateCheckMode") in {"None", "Tags"}
-        and data.get("UpdateCheckData") in {None, LEGACY_UPDATE_DATA}
-        and data.get("VercodeOperation") in (None, ["%c + 1", "%c + 2", "%c + 3"]),
-        "Upstream update strategy changed; review before switching to manual native releases",
+        update_policy == NATIVE_UPDATE_POLICY
+        or (
+            data.get("UpdateCheckMode") in {"None", "Tags"}
+            and data.get("UpdateCheckData") in {None, LEGACY_UPDATE_DATA}
+            and data.get("VercodeOperation") in (None, ["%c + 1", "%c + 2", "%c + 3"])
+        ),
+        "Upstream update-check policy changed; review before applying the native configuration",
     )
     edits = carry_review_edits(upstream, *review, desired, release) if review else {}
     edits.update({
         "CurrentVersion": f"CurrentVersion: {release.version}\n",
         "CurrentVersionCode": f"CurrentVersionCode: {release.code}\n",
     })
-    if data["UpdateCheckMode"] != "None":
-        edits["UpdateCheckMode"] = "UpdateCheckMode: None\n"
-    edits.update({key: "" for key in ("UpdateCheckData", "VercodeOperation") if key in data})
+    for key, value in NATIVE_UPDATE_POLICY.items():
+        # fdroid rewritemeta wraps the long UpdateCheckData scalar after the space.
+        line = f"{key}: \n  {value}\n" if key == "UpdateCheckData" else f"{key}: {value}\n"
+        if key in upstream.nodes:
+            edits[key] = line
+        else:
+            edits["CurrentVersion"] = line + edits["CurrentVersion"]
+    if "VercodeOperation" in upstream.nodes:
+        edits["VercodeOperation"] = ""
     result = Metadata(Metadata(upstream.edit(edits)).append_build(recipe))
     require(result.data["Builds"] == data["Builds"] + [desired],
             "Generated metadata differs from the approved recipe or changes historical builds")

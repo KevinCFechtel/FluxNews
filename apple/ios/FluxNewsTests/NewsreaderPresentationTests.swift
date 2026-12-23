@@ -863,13 +863,25 @@ final class NewsreaderPresentationTests: XCTestCase {
     }
 
     func testFloatingActionGroupUsesStableCapsuleMetrics() {
-        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadMinimumHitTarget, 44)
-        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, 26)
-        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconFrameSize, 28)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.minimumHitTarget, 44)
+        XCTAssertEqual(IOSArticleListActionChromeMetrics.legacyIPadIconPointSize, 17)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.legacyIPadToolbar.iconFrameSize, 20)
+        XCTAssertEqual(
+            IOSArticleListActionChromeMetrics.legacyIPadActionBarHeight,
+            IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight
+        )
         XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumTitleHeight, 44)
+        XCTAssertEqual(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumBrandMarkSize, 28)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.floatingHorizontalPadding, 8)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.floatingVerticalPadding, 5)
         XCTAssertEqual(IOSArticleListActionChromeMetrics.floatingSpacing, 6)
+    }
+
+    func testStandardToolbarAndPortraitDockKeepExistingActionLabelSizes() {
+        XCTAssertNil(IOSArticleListActionLabelLayout.standard.minimumHitTarget)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.standard.iconFrameSize, 24)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.portraitDock.minimumHitTarget, 44)
+        XCTAssertEqual(IOSArticleListActionLabelLayout.portraitDock.iconFrameSize, 28)
     }
 
     func testPortraitTitleCapsuleNaturalTopInsetMatchesItsChromeHeight() {
@@ -1316,10 +1328,46 @@ final class NewsreaderPresentationTests: XCTestCase {
             contentsOf: iosDirectory.appendingPathComponent("FluxNews/ContentView.swift"),
             encoding: .utf8
         )
-        XCTAssertTrue(source.contains("minimumHitTarget: legacyIPadMinimumHitTarget"))
-        XCTAssertTrue(source.contains(".frame(minWidth: minimumHitTarget, minHeight: minimumHitTarget)"))
-        XCTAssertTrue(source.contains("articleListActionIcon(action.symbolName, minimumHitTarget: minimumHitTarget)"))
-        XCTAssertTrue(source.contains("size: IOSArticleListActionChromeMetrics.legacyIPadIconPointSize"))
+        XCTAssertTrue(source.contains("labelLayout: actionLabelLayout"))
+        XCTAssertTrue(source.contains(".frame(height: actionLabelLayout == .legacyIPadToolbar"))
+        XCTAssertFalse(source.contains("toolbarActionBar("))
+        XCTAssertFalse(source.contains(".buttonStyle(.plain)"))
+        XCTAssertNotNil(source.range(
+            of: #"ToolbarItemGroup\(placement: \.bottomBar\)\s*\{\s*articleListActionButtons\(\s*directCapacity: directActionCapacity,\s*labelLayout: actionLabelLayout"#,
+            options: .regularExpression
+        ))
+        XCTAssertTrue(source.contains(".frame(minWidth: layout.minimumHitTarget, minHeight: layout.minimumHitTarget)"))
+        XCTAssertTrue(source.contains("articleListActionIcon(action.symbolName, layout: labelLayout)"))
+        XCTAssertTrue(source.contains("articleListActionIcon(IOSSyncButtonPresentation.symbolName(for: state), layout: labelLayout)"))
+        XCTAssertTrue(source.contains("articleListActionMenuLabel(\"Filter and Sort\", systemImage: action.symbolName, layout: labelLayout)"))
+        XCTAssertTrue(source.contains("articleListActionMenuLabel(\"More\", systemImage: IOSBottomAction.more.symbolName, layout: labelLayout)"))
+        XCTAssertTrue(source.contains("articleListActionIcon(systemImage, layout: layout)"))
+    }
+
+    @MainActor
+    func testLegacyIPadActionGlyphsIgnoreInheritedFontAndSymbolScale() throws {
+        let symbols = [
+            IOSSyncButtonPresentation.symbolName(for: .idle),
+            IOSBottomAction.filterAndSort.symbolName,
+            IOSBottomAction.more.symbolName,
+        ]
+        for symbol in symbols {
+            func render(fontSize: CGFloat, imageScale: Image.Scale) throws -> Data {
+                let icon = articleListActionIcon(symbol, layout: .legacyIPadToolbar)
+                    .font(.system(size: fontSize))
+                    .imageScale(imageScale)
+                    .foregroundStyle(.black)
+                let image = try XCTUnwrap(ImageRenderer(content: icon).uiImage)
+                XCTAssertEqual(image.size, CGSize(width: 44, height: 44), symbol)
+                return try XCTUnwrap(image.pngData())
+            }
+
+            XCTAssertEqual(
+                try render(fontSize: 12, imageScale: .small),
+                try render(fontSize: 40, imageScale: .large),
+                symbol
+            )
+        }
     }
 
     func testLegacyIPadCollapsedTitleIsProminentWithoutMovingToolbar() throws {
@@ -1332,6 +1380,7 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
         XCTAssertTrue(chrome.contains("prominentLegacyIPad: prominentLegacyIPadTitle"))
         XCTAssertTrue(chrome.contains("minimumHeight: prominentLegacyIPadTitle"))
+        XCTAssertTrue(chrome.contains("max(IOSArticleListTitleCapsuleMetrics.legacyIPadMinimumBrandMarkSize,"))
         XCTAssertTrue(chrome.contains(".font(prominentLegacyIPad ? .headline"))
     }
 
@@ -7742,6 +7791,28 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertTrue(widgetSource.contains(
             "entry.model.latestArticles(limit: HeadlinesPresentation.iOSCapacity(for: family))"
         ))
+    }
+
+    func testHeadlinesWidgetReservesHeaderSpaceAboveEmptyContent() throws {
+        let iosDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let widgetSource = try String(
+            contentsOf: iosDirectory.appendingPathComponent("FluxNewsWidgets/FluxNewsWidgets.swift"),
+            encoding: .utf8
+        )
+        let start = try XCTUnwrap(widgetSource.range(of: "private struct IOSFluxNewsHeadlinesView"))
+        let end = try XCTUnwrap(widgetSource.range(of: "private struct IOSFluxNewsStatusView"))
+        let headlinesSource = widgetSource[start.upperBound..<end.lowerBound]
+
+        XCTAssertNotNil(headlinesSource.range(
+            of: #"FluxNewsWidgetBrandIcon\(\)\s*\.frame\(width: 22, height: 22\)"#,
+            options: .regularExpression
+        ))
+        XCTAssertTrue(headlinesSource.contains(".fixedSize(horizontal: false, vertical: true)"))
+        XCTAssertTrue(headlinesSource.contains(".layoutPriority(1)"))
+        XCTAssertTrue(headlinesSource.contains("statusMessage(emptyStateText)"))
+        XCTAssertTrue(headlinesSource.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)"))
     }
 
     func testWidgetSyncTimestampAcceptsCoreSQLiteAndISOFormats() throws {
