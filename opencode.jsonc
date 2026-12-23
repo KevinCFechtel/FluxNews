@@ -1,0 +1,69 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  "model": "opencode-go/deepseek-v4.1-flash",
+
+  "instructions": [
+    "AGENTS.md"
+  ],
+
+  "permission": {
+    "edit": "allow",
+    "webfetch": "allow",
+    "bash": {
+      // Standard: alles fragen, was nicht explizit freigegeben ist
+      "*": "ask",
+
+      // GitHub CLI: nur lesende Checks (Actions, PRs, Workflows)
+      "gh run list *": "allow",
+      "gh run view *": "allow",
+      "gh run watch *": "allow",
+      "gh workflow list *": "allow",
+      "gh workflow view *": "allow",
+      "gh pr checks *": "allow",
+      "gh pr list *": "allow",
+      "gh pr view *": "allow",
+      "gh pr diff *": "allow",
+
+      // Lokale Lese-Checks (optional, spart Rückfragen)
+      "git status *": "allow",
+      "git diff *": "allow",
+      "git log *": "allow",
+
+      // Schreibende / veröffentlichende Aktionen immer nachfragen (oder "deny")
+      "git push *": "ask",
+      "git commit *": "ask",
+      "gh pr create *": "ask",
+      "gh release *": "ask",
+
+      // Ausführen gebauter Artefakte / neuer Binaries immer nachfragen
+      "cargo run *": "ask",
+      "./target/*": "ask"
+    }
+  },
+
+  "agent": {
+    "plan": {
+      "description": "Architektur- und Implementierungsplanung für Rust-Core, Android, iOS und macOS",
+      "model": "opencode-go/kimi-k3.1-pro",
+      "permission": {
+        "edit": "deny",
+        "bash": "ask"
+      },
+      "prompt": "Du planst Änderungen für FluxNews (gemeinsamer Rust-Core + drei native Apps für Android, iOS und macOS). Prüfe bei jeder Aufgabe explizit Auswirkungen auf den gemeinsamen Rust-Core, die FFI-/Binding-Schicht sowie alle drei Zielplattformen. Erstelle einen klaren, schrittweisen Plan mit betroffenen Dateien, Schnittstellen, Edge Cases und Teststrategie, bevor Code geändert wird."
+    },
+
+    "build": {
+      "description": "Kontingentschonende Umsetzung normaler Feature Requests und Bugfixes",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "prompt": "Setze Änderungen minimal-invasiv und strikt entlang der bestehenden Architektur von FluxNews um. Wenn eine Änderung den Rust-Core oder gemeinsame Schnittstellen betrifft, halte alle drei nativen Plattformen (Android, iOS, macOS) konsistent oder weise explizit darauf hin, welche Bindings/Views nachgezogen werden müssen."
+    },
+
+    "rust-core": {
+      "description": "Komplexe Implementierungen im gemeinsamen Rust-Core und in der FFI-Schicht",
+      "mode": "subagent",
+      "model": "opencode-go/glm-5.3",
+      "prompt": "Fokussiere dich auf den gemeinsamen Rust-Core und dessen Schnittstellen zu Android, iOS und macOS. Achte besonders auf Thread-Safety, Fehlerbehandlung über FFI-Grenzen hinweg, Abwärtskompatibilität sowie passende Unit-Tests in Rust."
+    }
+  }
+}
