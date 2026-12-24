@@ -1,0 +1,3 @@
+The following has been improved:
+ •	Fixed an issue where syncing with Miniflux could fail if items with no tags were present in the feed.
+ •	Improve the internal reader view.
