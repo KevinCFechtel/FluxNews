@@ -13,7 +13,7 @@ SOURCE = """Builds:
   - versionName: 3.0.0
     versionCode: 2026101801
     commit: FLUX_NATIVE_COMMIT
-    subdir: android
+    subdir: android/app
     submodules: true
     rm:
       - Archived/Flutter
@@ -38,7 +38,12 @@ class Tests(unittest.TestCase):
         self.assertIn("      - fluxAndroidIncludeArmv7=1\n", updated)
         self.assertEqual(updated, prepare(updated, "3.1.0", 2026102001, SHA))
     def test_reject_ambiguous(self):
-        for source in [SOURCE.replace(MARKER, ""), SOURCE + MARKER, SOURCE.replace("    subdir: android", "")]:
+        for source in [
+            SOURCE.replace(MARKER, ""),
+            SOURCE + MARKER,
+            SOURCE.replace("    subdir: android/app", ""),
+            SOURCE.replace("    subdir: android/app", "    subdir: android"),
+        ]:
             with self.subTest(source=source[-90:]), self.assertRaises(ValueError):
                 prepare(source, "3.0.0", 1, SHA)
         with self.assertRaises(ValueError):

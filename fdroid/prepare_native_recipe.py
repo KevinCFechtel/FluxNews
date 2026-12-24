@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 MARKER = "  # Native Flux source-build candidate."
+ANDROID_APP_SUBDIR = "android/app"
 VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+"
 SHA_PATTERN = r"[0-9a-f]{40}"
 
@@ -30,7 +31,9 @@ def native_recipe(text, name, number, sha):
     if text.count(MARKER) != 1: raise ValueError("Native recipe marker missing or duplicated")
     before, rest = text.split(MARKER, 1)
     native, separator, after = rest.partition("\nAllowedAPKSigningKeys:")
-    if not separator or native.count("\n  - versionName:") != 1 or native.count("    subdir: android") != 1: raise ValueError("Ambiguous native build or signing block")
+    if (not separator or native.count("\n  - versionName:") != 1
+            or re.findall(r"(?m)^    subdir: (.+)$", native) != [ANDROID_APP_SUBDIR]):
+        raise ValueError("Ambiguous native build or signing block")
     updates = {
         r"(?m)^  - versionName: [^\n]+$": f"  - versionName: {name}",
         r"(?m)^    versionCode: [^\n]+$": f"    versionCode: {number}",

@@ -314,23 +314,26 @@ class MetadataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 extend_metadata(candidate, self.recipe, self.desired, RELEASE)
         with self.assertRaisesRegex(ValueError, "scanner"):
-            approved_recipe(TEMPLATE.read_text().replace("    subdir: android", "    subdir: android\n    scanignore: [android]"), RELEASE)
+            template = TEMPLATE.read_text().replace("    subdir: android/app\n",
+                                                    "    subdir: android/app\n    scanignore: [android]\n")
+            approved_recipe(template, RELEASE)
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             Metadata(METADATA_SOURCE + "CurrentVersionCode: 5\n")
 
     def test_revision_appends_new_code_without_changing_original_recipe(self):
-        upstream = Metadata(self.initial)
         revision = replace(RELEASE, code=CODE + 1, sha=HEAD, android_revision=True)
         recipe, desired = approved_recipe(TEMPLATE.read_text(), revision)
-        text = extend_metadata(upstream, recipe, desired, revision)
-        updated = Metadata(text)
-        self.assertEqual(updated.build(CODE), upstream.build(CODE))
-        self.assertEqual(updated.build(revision.code), desired)
-        self.assertTrue(updated.field_text("Builds").startswith(upstream.field_text("Builds")))
-        self.assertEqual(updated.data["CurrentVersion"], VERSION)
-        self.assertEqual(updated.data["CurrentVersionCode"], revision.code)
-        with self.assertRaisesRegex(ValueError, "already exists"):
-            extend_metadata(upstream, recipe, desired, replace(revision, android_revision=False))
+        for subdir in ("android", "android/app"):
+            with self.subTest(subdir=subdir):
+                upstream = Metadata(self.initial.replace("subdir: android/app", f"subdir: {subdir}"))
+                updated = Metadata(extend_metadata(upstream, recipe, desired, revision))
+                self.assertEqual(updated.build(CODE), upstream.build(CODE))
+                self.assertEqual(updated.build(revision.code), desired)
+                self.assertTrue(updated.field_text("Builds").startswith(upstream.field_text("Builds")))
+                self.assertEqual(updated.data["CurrentVersion"], VERSION)
+                self.assertEqual(updated.data["CurrentVersionCode"], revision.code)
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    extend_metadata(upstream, recipe, desired, replace(revision, android_revision=False))
 
     def test_review_recipe_correction_and_new_upstream_edits(self):
         installed_tools = self.desired["sudo"][1]
@@ -373,11 +376,22 @@ class MetadataTests(unittest.TestCase):
         review = (self.base, branch, previous)
         self.assertEqual(extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=review), self.initial)
 
+    def test_review_updates_existing_android_layout_for_the_same_release(self):
+        previous = Metadata(self.initial.replace("    subdir: android/app", "    subdir: android").replace(
+            "    srclibs:\n      - reproducible-apk-tools@",
+            "    output: app/build/outputs/apk/production/release/app-production-release-unsigned.apk\n"
+            "    srclibs:\n      - reproducible-apk-tools@",
+        ))
+        review = (self.base, previous, previous)
+        result = extend_metadata(self.base, self.recipe, self.desired, RELEASE, review=review)
+        self.assertEqual(result, self.initial)
+        self.assertNotIn("output", Metadata(result).build(CODE))
+
     def test_review_rejects_unadopted_text_edits(self):
         previous = Metadata(self.initial)
         for old, new, error in (
             ("    postbuild:", "    # Maintainer note\n    postbuild:", "changed recipe text"),
-            ("    subdir: android", "    subdir: 'android'", "changed recipe text"),
+            ("    subdir: android/app", "    subdir: 'android/app'", "changed recipe text"),
             ("  # Retain this historical comment", "  # Changed historical comment", "historical build metadata"),
             ("RepoType: git", "RepoType: git  # External note", "unexpected application metadata"),
         ):
