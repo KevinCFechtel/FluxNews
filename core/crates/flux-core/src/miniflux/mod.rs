@@ -12,7 +12,7 @@ use crate::domain::{
 };
 use crate::sync_cancellation::SyncCancellation;
 use crate::timestamps::{parse_rfc3339, publication_time};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 const PAGE_SIZE: i64 = 100;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -1701,6 +1701,15 @@ struct EntriesDto {
     #[serde(default)]
     entries: Vec<EntryDto>,
 }
+
+fn deserialize_null_as_empty_vec<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct EntryDto {
     id: i64,
@@ -1724,10 +1733,10 @@ struct EntryDto {
     reading_time: u32,
     #[serde(default)]
     external_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_empty_vec")]
     enclosures: Vec<EnclosureDto>,
     feed: Option<FeedDto>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_empty_vec")]
     tags: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -3097,7 +3106,10 @@ mod tests {
         let responses = vec![
             r#"[{"id":1,"title":"Category"}]"#,
             r#"[{"id":9,"title":"Feed","category":{"id":1}}]"#,
-            r#"{"total":1,"entries":[{"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]}]}"#,
+            r#"{"total":2,"entries":[
+                {"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]},
+                {"id":5,"feed_id":9,"title":"Unread without tags or enclosures","status":"unread","published_at":"2026-01-02T03:04:05Z","tags":null,"enclosures":null}
+            ]}"#,
             r#"{"total":0,"entries":[]}"#,
             r#"{"total":1,"entries":[{"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]}]}"#,
             r#"{"total":0,"entries":[]}"#,
@@ -3149,7 +3161,14 @@ mod tests {
                 title: "Feed".into()
             }]
         );
-        assert_eq!(snapshot.articles.len(), 1);
+        assert_eq!(snapshot.articles.len(), 2);
+        let untagged = snapshot
+            .articles
+            .iter()
+            .find(|entry| entry.id == 5)
+            .unwrap();
+        assert!(untagged.tags.is_empty());
+        assert!(!untagged.is_read);
         assert_eq!(
             snapshot.enclosures,
             vec![
@@ -3171,18 +3190,20 @@ mod tests {
                 },
             ]
         );
+        let starred = snapshot
+            .articles
+            .iter()
+            .find(|entry| entry.id == 4)
+            .unwrap();
+        assert_eq!(starred.raw_html_content, "<p>source &amp; preview</p>");
+        assert_eq!(starred.preview, "source & preview");
+        assert_eq!(starred.tags, ["Digital", "IT-Sicherheit"]);
         assert_eq!(
-            snapshot.articles[0].raw_html_content,
-            "<p>source &amp; preview</p>"
-        );
-        assert_eq!(snapshot.articles[0].preview, "source & preview");
-        assert_eq!(snapshot.articles[0].tags, ["Digital", "IT-Sicherheit"]);
-        assert_eq!(
-            snapshot.articles[0].image_url.as_deref(),
+            starred.image_url.as_deref(),
             Some("https://entry/cover.jpg")
         );
-        assert!(!snapshot.articles[0].is_read);
-        assert!(snapshot.articles[0].is_starred);
+        assert!(!starred.is_read);
+        assert!(starred.is_starred);
         assert!(
             targets
                 .iter()
