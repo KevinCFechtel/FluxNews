@@ -12,7 +12,7 @@ use crate::domain::{
 };
 use crate::sync_cancellation::SyncCancellation;
 use crate::timestamps::{parse_rfc3339, publication_time};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 const PAGE_SIZE: i64 = 100;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -1696,38 +1696,49 @@ struct VersionDto {
 
 #[derive(Deserialize)]
 struct EntriesDto {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     total: i64,
+    // A null page is not evidence that pagination has reached the end.
     #[serde(default)]
     entries: Vec<EntryDto>,
 }
+
+// Only opt in where the field's existing default is a safe interpretation of null.
+fn deserialize_null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Deserialize)]
 struct EntryDto {
     id: i64,
     feed_id: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     title: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     comments_url: String,
     #[serde(default)]
     status: String,
     #[serde(default)]
     starred: bool,
     published_at: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     changed_at: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     content: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     reading_time: u32,
     #[serde(default)]
     external_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     enclosures: Vec<EnclosureDto>,
     feed: Option<FeedDto>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     tags: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -1738,7 +1749,7 @@ struct EnclosureDto {
     url: String,
     #[serde(default)]
     mime_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     size: i64,
     #[serde(default)]
     media_progression: u64,
@@ -1746,13 +1757,13 @@ struct EnclosureDto {
 #[derive(Deserialize)]
 struct CategoryDto {
     id: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     title: String,
 }
 #[derive(Deserialize)]
 struct FeedDto {
     id: i64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     title: String,
     #[serde(default)]
     feed_url: String,
@@ -1877,7 +1888,7 @@ struct IconDto {
 }
 #[derive(Deserialize)]
 struct ErrorDto {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     error_message: String,
 }
 #[derive(Deserialize)]
@@ -1892,9 +1903,13 @@ struct CreateCategoryDto {
 struct DiscoveredSubscriptionDto {
     #[serde(default)]
     url: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     title: String,
-    #[serde(rename = "type", default)]
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "deserialize_null_as_default"
+    )]
     feed_type: String,
 }
 
@@ -2001,6 +2016,42 @@ mod tests {
         let summary = search_article_summary(entry).unwrap();
         assert_eq!(summary.reading_time_minutes, 6);
         assert!(summary.tags.is_empty());
+    }
+
+    #[test]
+    fn null_does_not_invent_sync_state() {
+        let entry = serde_json::json!({
+            "id": 42,
+            "feed_id": 7,
+            "published_at": "2026-11-27T12:00:00Z",
+            "status": "unread",
+            "starred": false
+        });
+        for field in ["id", "feed_id", "published_at", "status", "starred"] {
+            let mut invalid = entry.clone();
+            invalid[field] = serde_json::Value::Null;
+            assert!(
+                serde_json::from_value::<EntryDto>(invalid).is_err(),
+                "{field}"
+            );
+        }
+
+        assert!(serde_json::from_str::<EntriesDto>(r#"{"total":0,"entries":null}"#).is_err());
+        assert!(
+            serde_json::from_str::<EnclosureDto>(
+                r#"{"id":1,"entry_id":42,"media_progression":null}"#
+            )
+            .is_err()
+        );
+
+        let mut no_cursor = entry.clone();
+        no_cursor["changed_at"] = serde_json::Value::Null;
+        let no_cursor = serde_json::from_value::<EntryDto>(no_cursor).unwrap();
+        assert!(entry_changed_at_unix(&no_cursor).is_err());
+
+        let mut invalid_tags = entry;
+        invalid_tags["tags"] = serde_json::json!("not a list");
+        assert!(serde_json::from_value::<EntryDto>(invalid_tags).is_err());
     }
 
     #[test]
@@ -3095,9 +3146,14 @@ mod tests {
     #[test]
     fn fetches_only_unread_and_starred_entries_without_read_history() {
         let responses = vec![
-            r#"[{"id":1,"title":"Category"}]"#,
+            r#"[{"id":1,"title":null}]"#,
             r#"[{"id":9,"title":"Feed","category":{"id":1}}]"#,
-            r#"{"total":1,"entries":[{"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]}]}"#,
+            r#"{"total":null,"entries":[
+                {"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]},
+                {"id":5,"feed_id":9,"status":"unread","published_at":"2026-01-02T03:04:05Z",
+                 "title":null,"url":null,"comments_url":null,"content":null,"reading_time":null,
+                 "changed_at":null,"tags":null,"enclosures":null}
+            ]}"#,
             r#"{"total":0,"entries":[]}"#,
             r#"{"total":1,"entries":[{"id":4,"feed_id":9,"title":"Unread and starred","url":"https://entry/post","status":"unread","starred":true,"published_at":"2026-01-02T03:04:05Z","content":"<p>source &amp; preview</p>","tags":["Digital","IT-Sicherheit"],"enclosures":[{"id":40,"entry_id":4,"url":"audio.mp3","mime_type":"audio/mpeg"},{"id":41,"entry_id":4,"url":"/cover.jpg","mime_type":"image/jpeg"}]}]}"#,
             r#"{"total":0,"entries":[]}"#,
@@ -3138,7 +3194,7 @@ mod tests {
             snapshot.categories,
             vec![Category {
                 id: 1,
-                title: "Category".into()
+                title: String::new()
             }]
         );
         assert_eq!(
@@ -3149,7 +3205,19 @@ mod tests {
                 title: "Feed".into()
             }]
         );
-        assert_eq!(snapshot.articles.len(), 1);
+        assert_eq!(snapshot.articles.len(), 2);
+        let empty_metadata = snapshot
+            .articles
+            .iter()
+            .find(|entry| entry.id == 5)
+            .unwrap();
+        assert!(empty_metadata.title.is_empty());
+        assert!(empty_metadata.url.is_empty());
+        assert!(empty_metadata.comments_url.is_empty());
+        assert!(empty_metadata.raw_html_content.is_empty());
+        assert_eq!(empty_metadata.reading_time_minutes, 0);
+        assert!(empty_metadata.tags.is_empty());
+        assert!(!empty_metadata.is_read);
         assert_eq!(
             snapshot.enclosures,
             vec![
@@ -3171,18 +3239,20 @@ mod tests {
                 },
             ]
         );
+        let starred = snapshot
+            .articles
+            .iter()
+            .find(|entry| entry.id == 4)
+            .unwrap();
+        assert_eq!(starred.raw_html_content, "<p>source &amp; preview</p>");
+        assert_eq!(starred.preview, "source & preview");
+        assert_eq!(starred.tags, ["Digital", "IT-Sicherheit"]);
         assert_eq!(
-            snapshot.articles[0].raw_html_content,
-            "<p>source &amp; preview</p>"
-        );
-        assert_eq!(snapshot.articles[0].preview, "source & preview");
-        assert_eq!(snapshot.articles[0].tags, ["Digital", "IT-Sicherheit"]);
-        assert_eq!(
-            snapshot.articles[0].image_url.as_deref(),
+            starred.image_url.as_deref(),
             Some("https://entry/cover.jpg")
         );
-        assert!(!snapshot.articles[0].is_read);
-        assert!(snapshot.articles[0].is_starred);
+        assert!(!starred.is_read);
+        assert!(starred.is_starred);
         assert!(
             targets
                 .iter()
@@ -3199,7 +3269,7 @@ mod tests {
                 {"id":101,"entry_id":7,"url":"https://cdn.test/one.mp3","mime_type":"audio/mpeg","size":42,"media_progression":17},
                 {"id":102,"entry_id":7,"url":"https://cdn.test/two.ogg","mime_type":"audio/ogg","size":0,"media_progression":0},
                 {"id":103,"entry_id":7,"url":"https://cdn.test/cover","mime_type":"application/x-cover","size":-1,"media_progression":9},
-                {"id":104,"entry_id":7,"url":"https://cdn.test/video.mp4","mime_type":"video/mp4"}
+                {"id":104,"entry_id":7,"url":"https://cdn.test/video.mp4","mime_type":"video/mp4","size":null}
             ]"#,
         )
         .unwrap();
