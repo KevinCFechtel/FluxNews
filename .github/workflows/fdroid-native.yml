@@ -195,12 +195,32 @@ jobs:
             echo "::error::Unexpected F-Droid APK identity: ${package_line}"
             exit 1
           fi
-          for abi in arm64-v8a x86_64 armeabi-v7a; do
-            if ! unzip -Z1 "${apk}" | grep -Fx "lib/${abi}/libflux_uniffi.so" >/dev/null; then
-              echo "::error::Missing libflux_uniffi.so for ${abi}"
-              exit 1
-            fi
-          done
+          python3 - "${apk}" <<'PY'
+          import sys
+          from collections import defaultdict
+          from zipfile import ZipFile
+
+          expected_abis = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+          libraries_by_abi = defaultdict(set)
+          with ZipFile(sys.argv[1]) as apk:
+              for entry in apk.namelist():
+                  parts = entry.split("/")
+                  if len(parts) == 3 and parts[0] == "lib" and parts[2].endswith(".so"):
+                      libraries_by_abi[parts[1]].add(parts[2])
+
+          if set(libraries_by_abi) != expected_abis:
+              sys.exit(f"Expected APK ABIs {sorted(expected_abis)}, found {sorted(libraries_by_abi)}")
+
+          required_libraries = {"libflux_uniffi.so", "libjnidispatch.so"}
+          reference_libraries = libraries_by_abi["arm64-v8a"]
+          for abi, libraries in sorted(libraries_by_abi.items()):
+              missing = required_libraries - libraries
+              if missing:
+                  sys.exit(f"Missing native libraries for {abi}: {sorted(missing)}")
+              if libraries != reference_libraries:
+                  sys.exit(f"Native libraries differ for {abi}: {sorted(libraries)} "
+                           f"(arm64-v8a: {sorted(reference_libraries)})")
+          PY
           sha256sum "${apk}"
           echo "Validated F-Droid test APK: ${package_line}"
       - name: Scan native source with a blocking exit status
