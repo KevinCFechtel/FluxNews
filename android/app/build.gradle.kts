@@ -45,6 +45,11 @@ val productionBundleSigningProperties = Properties().apply {
 val buildVersionCode = providers.gradleProperty("fluxBuildVersionCode").map(String::toInt).orElse(1)
 val buildVersionName = providers.gradleProperty("fluxBuildVersionName").orElse("0.1.0")
 
+// F-Droid opts into ARMv7; use the same setting for the APK and the Rust build.
+val includeArmv7 = providers.gradleProperty("fluxAndroidIncludeArmv7")
+    .orElse(providers.environmentVariable("FLUX_ANDROID_INCLUDE_ARMV7"))
+    .orElse("0")
+
 android {
     namespace = "de.circledev.fluxnews.nativeapp"
     compileSdk {
@@ -52,7 +57,21 @@ android {
             minorApiLevel = 1
         }
     }
-    defaultConfig { applicationId = "de.circle_dev.flux_news"; minSdk = 29; targetSdk = 36; versionCode = buildVersionCode.get(); versionName = buildVersionName.get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig {
+        applicationId = "de.circle_dev.flux_news"
+        minSdk = 29
+        targetSdk = 36
+        versionCode = buildVersionCode.get()
+        versionName = buildVersionName.get()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // Dependencies also supply native libraries for ABIs without a FluxNews core.
+            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+            if (includeArmv7.get() == "1") {
+                abiFilters.add("armeabi-v7a")
+            }
+        }
+    }
     signingConfigs {
         if (developmentBundleSigningProperties.isNotEmpty()) {
             create("developmentBundle") {
@@ -139,10 +158,6 @@ fun registerUniffiPreparation(variantName: String, mode: String): TaskProvider<E
     )
     outputs.dir(file("../Build/Products/$mode"))
     outputs.dir(file("../Build/Products/Bindings/$mode/kotlin"))
-    // F-Droid sets this via gradleprops; ordinary builds retain their environment.
-    val includeArmv7 = providers.gradleProperty("fluxAndroidIncludeArmv7")
-        .orElse(providers.environmentVariable("FLUX_ANDROID_INCLUDE_ARMV7"))
-        .orElse("0")
     inputs.property("fluxAndroidIncludeArmv7", includeArmv7)
     environment("FLUX_ANDROID_INCLUDE_ARMV7", includeArmv7.get())
     commandLine(uniffiBuildScript.absolutePath, mode)
