@@ -19,6 +19,7 @@ on:
       - "core/Cargo.lock"
       - "core/Cargo.toml"
       - "core/crates/**/Cargo.toml"
+      - "rust-toolchain.toml"
       - ".github/workflows/dependency-security.yml"
       - "Build/rustsec_gate.py"
       - "Build/test_rustsec_gate.py"

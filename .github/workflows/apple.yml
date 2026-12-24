@@ -9,6 +9,7 @@ on:
     paths:
       - "apple/**"
       - "core/**"
+      - "rust-toolchain.toml"
       - ".github/workflows/apple.yml"
 
 concurrency:

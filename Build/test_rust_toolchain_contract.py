@@ -6,10 +6,12 @@ validates YAML syntax separately; unrecognized toolchain step layouts fail close
 """
 from pathlib import Path
 import re
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPILER = "1.99.1"
+with (ROOT / "rust-toolchain.toml").open("rb") as toolchain:
+    COMPILER = tomllib.load(toolchain)["toolchain"]["channel"]
 ACTION = "dtolnay/rust-toolchain@"
 VERIFY = f"run: rustc --version | grep -F 'rustc {COMPILER} '"
 
@@ -77,6 +79,7 @@ FIXTURE = f"""jobs:
 
 class RustToolchainContractTests(unittest.TestCase):
     def test_repository_workflows(self):
+        self.assertRegex(COMPILER, r"\A[0-9]+\.[0-9]+\.[0-9]+\Z")
         counts = {}
         for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
             source = path.read_text()
@@ -92,13 +95,15 @@ class RustToolchainContractTests(unittest.TestCase):
             "release.yml": 4,
             "rust.yml": 1,
         })
-        # F-Droid derives the compiler from the checked-out Android workflow pin.
+        # F-Droid reads the pin from the checked-out release itself.
         recipe = (ROOT / "fdroid/metadata/de.circle_dev.flux_news.yml").read_text().split(
             "  # Native Flux source-build candidate.\n", 1,
         )[1]
-        self.assertIn("../.github/workflows/android.yml)", recipe)
+        self.assertIn('tomllib.load(sys.stdin.buffer)["toolchain"]["channel"]', recipe)
+        self.assertIn("< ../../rust-toolchain.toml)", recipe)
+        self.assertNotIn(".github/workflows/android.yml", recipe)
         self.assertIn(r'[[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]', recipe)
-        self.assertIn('      - rustup default "$rust_version"\n', recipe)
+        self.assertIn('      - rustup toolchain install "$rust_version" --profile minimal\n', recipe)
         self.assertIn('      - rustc --version | grep -F "rustc $rust_version "\n', recipe)
 
     def test_sha_only_update_keeps_compiler(self):
@@ -109,7 +114,7 @@ class RustToolchainContractTests(unittest.TestCase):
         self.assertEqual(violations(named), [])
 
     def test_rejects_tags_branches_and_short_shas(self):
-        for ref in ("1.120.0", "1.99.1", "stable", "master", "abcdef1"):
+        for ref in ("1.120.0", COMPILER, "stable", "master", "abcdef1"):
             with self.subTest(ref=ref):
                 self.assertTrue(violations(FIXTURE.replace("a" * 40, ref)))
 
@@ -117,7 +122,7 @@ class RustToolchainContractTests(unittest.TestCase):
         self.assertTrue(violations(FIXTURE.replace(f'          toolchain: "{COMPILER}"\n', "")))
 
     def test_rejects_compiler_changes_even_with_matching_assertion(self):
-        self.assertTrue(violations(FIXTURE.replace(COMPILER, "1.120.0")))
+        self.assertTrue(violations(FIXTURE.replace(COMPILER, f"{COMPILER}1")))
 
     def test_rejects_floating_or_expression_compiler(self):
         for compiler in ("stable", "nightly", "${{ vars.RUST_VERSION }}"):
