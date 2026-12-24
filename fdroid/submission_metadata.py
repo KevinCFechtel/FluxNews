@@ -2,7 +2,7 @@
 
 import yaml
 
-from prepare_native_recipe import VERSION_PATTERN, native_recipe
+from prepare_native_recipe import ANDROID_APP_SUBDIR, VERSION_PATTERN, native_recipe
 from submission_release import DEVELOPER_KEY, FDROID_KEY, require
 
 DISPLAY_FIELDS = {
@@ -21,6 +21,8 @@ NATIVE_UPDATE_POLICY = {
     ),
 }
 REPO = "https://github.com/KevinCFechtel/FluxNews.git"
+# Published builds and existing MRs can still use the Gradle root as their subdir.
+NATIVE_SUBDIRS = ("android", ANDROID_APP_SUBDIR)
 MISSING = object()
 
 
@@ -120,7 +122,7 @@ class Metadata:
 def build_identity(build, release):
     require(
         build and build["versionName"] == release.version and build["versionCode"] == release.code
-        and build["commit"] == release.sha and build.get("subdir") == "android",
+        and build["commit"] == release.sha and build.get("subdir") in NATIVE_SUBDIRS,
         "Native recipe disagrees with the immutable release identity",
     )
 
@@ -129,6 +131,7 @@ def approved_recipe(template, release):
     text = native_recipe(template, release.version, release.code, release.sha)
     build = yaml.load(text, Loader=StrictLoader)[0]
     build_identity(build, release)
+    require("output" not in build, "Native Gradle recipe must use F-Droid's APK output discovery")
     require(
         not {"binary", "disable", "novcheck", "scanignore", "scandelete"} & build.keys()
         and build.get("rm") in (None, ["Archived/Flutter"]),
@@ -222,7 +225,7 @@ def extend_metadata(upstream, recipe, desired, release, *, review=None):
         and all(
             build["versionCode"] < release.code and build.get("commit") != release.sha
             and (build["versionName"] != release.version
-                 or (release.android_revision and build.get("subdir") == "android"))
+                 or (release.android_revision and build.get("subdir") in NATIVE_SUBDIRS))
             for build in data["Builds"]
         ),
         "Release version or source already exists, or versionCode is not newer than upstream",

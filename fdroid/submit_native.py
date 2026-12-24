@@ -18,7 +18,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile
 
 from prepare_native_recipe import SHA_PATTERN, parse_versions
-from submission_metadata import Metadata, approved_recipe, build_identity, extend_metadata
+from submission_metadata import NATIVE_SUBDIRS, Metadata, approved_recipe, build_identity, extend_metadata
 from submission_release import (
     APP, REPOSITORY, Candidate, Release, command, extract_release, inputs, require, resolve_release,
     signature_dir, signature_files, verify_reproducibility, verify_signed_candidate,
@@ -366,7 +366,7 @@ def snapshot(repo, lab, release, mode, iid, signatures):
         "upstream": repo.upstream, "head": head,
         "branch": branch, "mr": mr["iid"] if mr else None,
         "fork_project": lab.fork if lab else None, "target_project": lab.upstream if lab else None,
-        "first_native": not any(build.get("subdir") == "android" for build in upstream.data["Builds"]),
+        "first_native": not any(build.get("subdir") in NATIVE_SUBDIRS for build in upstream.data["Builds"]),
         "files": file_digests(files),
     }
     return plan, files
