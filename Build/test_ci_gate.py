@@ -48,6 +48,10 @@ class CISelectionTests(unittest.TestCase):
         )
         self.assertFalse(paths["armv7"])
 
+    def test_rust_toolchain_checks_all_consumers_without_duplicate_armv7(self):
+        self.assertEqual(selected("rust-toolchain.toml"), set(JOBS))
+        self.assertFalse(selectors("rust-toolchain.toml")["armv7"])
+
     def test_android_ui_only(self):
         self.assertEqual(selected("android/app/src/main/example.kt"), {"android"})
 

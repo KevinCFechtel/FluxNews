@@ -12,6 +12,7 @@ on:
       - ".github/workflows/**"
       - ".github/dependabot.yml"
       - "fdroid/*.py"
+      - "rust-toolchain.toml"
 
 permissions:
   contents: read

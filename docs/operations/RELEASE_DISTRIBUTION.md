@@ -381,8 +381,9 @@ recipe and developer-signature submission manual. If F-Droid has already
 updated `CurrentVersion` and `CurrentVersionCode` for a release, the workflow
 can still submit its exact recipe and signatures if the build is absent.
 The source recipe also reads those values from the tagged checkout for
-Gradle, checks them against the build entry, and reads the Rust compiler
-pin from that checkout's `.github/workflows/android.yml`.
+Gradle, checks them against the build entry, and reads the Rust compiler pin
+from the tagged checkout's `rust-toolchain.toml`. Published recipes through
+Android 3.0.1 retain their original Rust version lookup.
 
 For an Android build revision, validate the revision tag after publication.
 An open MR for another build of the same version still refers to its original

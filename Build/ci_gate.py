@@ -44,6 +44,9 @@ def select_jobs(paths: list[str]) -> dict[str, bool]:
     technical_paths = [path for path in paths if not path.lower().endswith(".md")]
     if any(path in CONTROL_FILES for path in technical_paths):
         return {name: True for name in SELECTORS}
+    if "rust-toolchain.toml" in technical_paths:
+        # Every consumer uses the pinned compiler; F-Droid already covers ARMv7.
+        return {name: name in JOBS for name in SELECTORS}
 
     for path in technical_paths:
         core = path.startswith("core/")

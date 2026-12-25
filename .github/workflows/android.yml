@@ -17,6 +17,7 @@ on:
     paths:
       - "android/**"
       - "core/**"
+      - "rust-toolchain.toml"
       - ".gitmodules"
       - "vendor/rustls-platform-verifier"
       - ".github/workflows/android.yml"
