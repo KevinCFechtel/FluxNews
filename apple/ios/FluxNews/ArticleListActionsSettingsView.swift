@@ -28,7 +28,18 @@ struct ArticleListActionsSettingsView: View {
                 }
 
                 ForEach(preferences.actions) { action in
-                    Label(action.settingsTitle, systemImage: action.symbolName)
+                    if action == .markAllRead {
+                        // Discoverability for the long-press shortcut (issue #251): the
+                        // gesture only exists on directly presented action slots.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label(action.settingsTitle, systemImage: action.symbolName)
+                            Text("Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Label(action.settingsTitle, systemImage: action.symbolName)
+                    }
                 }
                 .onDelete { offsets in
                     guard isEditing else { return }

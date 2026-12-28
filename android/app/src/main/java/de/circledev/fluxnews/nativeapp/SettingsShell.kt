@@ -259,7 +259,26 @@ private fun ActionBarSettingsScreen(preferences: AndroidActionBarPreferences, st
     val scope = rememberCoroutineScope(); val available = AndroidActionBarAction.entries.filterNot(state.actions::contains)
     Column(modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 Text(stringResource(R.string.settings_action_bar_explanation), color = MaterialTheme.colorScheme.onSurfaceVariant); SettingsSectionTitle(stringResource(R.string.settings_action_list)); ActionBarFixedRow(stringResource(R.string.settings_action_sync), stringResource(R.string.settings_always_shown))
-        state.actions.forEachIndexed { index, action -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Text(prefLabel(action), Modifier.weight(1f)); TextButton(enabled = index > 0, onClick = { scope.launch { preferences.moveUp(action, state.actions) } }) { Text("↑") }; TextButton(enabled = index < state.actions.lastIndex, onClick = { scope.launch { preferences.moveDown(action, state.actions) } }) { Text("↓") }; TextButton(onClick = { scope.launch { preferences.remove(action, state.actions) } }) { Text(stringResource(R.string.settings_remove)) } } }
+        state.actions.forEachIndexed { index, action ->
+            Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(prefLabel(action), Modifier.weight(1f))
+                    TextButton(enabled = index > 0, onClick = { scope.launch { preferences.moveUp(action, state.actions) } }) { Text("↑") }
+                    TextButton(enabled = index < state.actions.lastIndex, onClick = { scope.launch { preferences.moveDown(action, state.actions) } }) { Text("↓") }
+                    TextButton(onClick = { scope.launch { preferences.remove(action, state.actions) } }) { Text(stringResource(R.string.settings_remove)) }
+                }
+                if (action == AndroidActionBarAction.MarkAllRead) {
+                    // Discoverability for the long-press shortcut (issue #251): the gesture
+                    // only exists on directly presented action slots, not in the More overflow.
+                    Text(
+                        stringResource(R.string.settings_action_mark_all_long_press_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
+        }
         ActionBarFixedRow(stringResource(R.string.settings_action_more), stringResource(R.string.settings_always_available)); Text(stringResource(R.string.settings_action_explanation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (available.isNotEmpty()) { HorizontalDivider(); SettingsSectionTitle(stringResource(R.string.settings_available_actions)); available.forEach { action -> TextButton(onClick = { scope.launch { preferences.add(action, state.actions) } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.pref_add_action, prefLabel(action)), Modifier.fillMaxWidth()) } } }
         HorizontalDivider(); TextButton(onClick = { scope.launch { preferences.resetToDefault() } }) { Text(stringResource(R.string.settings_reset_default)) }

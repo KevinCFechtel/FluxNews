@@ -1418,8 +1418,9 @@ otherwise as plain **Mark All as Read**. The gesture is an additional shortcut
 on direct action slots only (More menu content does not support it); the
 configurable Mark All as Read and Continue action with its confirmation dialog
 remains the discoverable path. VoiceOver users receive an accessibility hint on
-the button, and the execution emits warning sensory feedback. (Added
-28 December 2026, issue #251.)
+the button, and the execution emits warning sensory feedback. The Action Bar
+settings screen shows the same hint at the configured Mark All as Read option.
+(Added 28 December 2026, issue #251.)
 
 
 The post-widget-configuration D9-A follow-up additionally imports Flutter's

@@ -10348,6 +10348,47 @@
         }
       }
     },
+    "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        }
+      }
+    },
     "Mark as Read": {
       "extractionState": "manual",
       "localizations": {

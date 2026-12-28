@@ -759,6 +759,9 @@ addition on top of the shared mobile semantics:
   with the existing Mark All as Read / Mark All as Read and Continue strings;
 - the configurable `MarkAllReadAndNext` action and its confirmation dialog
   remain unchanged as the discoverable path;
+- the Action Bar settings screen shows the long-press hint at the configured
+  `Mark All as Read` option (new `settings_action_mark_all_long_press_hint`
+  source string);
 - the E4-C milestone wording "Mark All actions use an explicit destructive
   confirmation" remains true for tap activation; the long-press shortcut is the
   deliberate exception.
