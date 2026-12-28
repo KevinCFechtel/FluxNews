@@ -10312,8 +10312,8 @@
       "localizations": {
         "de": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Long press to mark all as read without confirmation"
+            "state": "translated",
+            "value": "Gedrückt halten, um alle als gelesen zu markieren – ohne Bestätigung"
           }
         },
         "es": {
@@ -10353,8 +10353,8 @@
       "localizations": {
         "de": {
           "stringUnit": {
-            "state": "needs_review",
-            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+            "state": "translated",
+            "value": "Gedrückt halten in der Artikelliste markiert alle als gelesen – ohne Bestätigungsdialog – und wechselt, falls vorhanden, zum nächsten Feed oder zur nächsten Kategorie. Nur für direkt angezeigte Aktionen."
           }
         },
         "es": {

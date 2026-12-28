@@ -102,6 +102,7 @@
     <string name="settings_always_shown">Immer sichtbar</string>
     <string name="settings_always_available">Immer verfügbar</string>
     <string name="settings_action_explanation">Synchronisieren bleibt am Anfang und Mehr als Ersatzaktion verfügbar. Die Reihenfolge der gewählten Aktionen bestimmt ihre Anzeigepriorität.</string>
+    <string name="settings_action_mark_all_long_press_hint">Gedrückt halten in der Artikelliste markiert alle als gelesen – ohne Bestätigungsdialog – und wechselt, falls vorhanden, zum nächsten Feed oder zur nächsten Kategorie. Nur für direkt angezeigte Aktionen.</string>
     <string name="settings_available_actions">Verfügbare Aktionen</string>
     <string name="settings_remove">Entfernen</string>
     <string name="settings_reset_default">Auf Standard zurücksetzen</string>
