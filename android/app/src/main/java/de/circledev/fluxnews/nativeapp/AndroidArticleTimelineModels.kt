@@ -9,14 +9,26 @@ import uniffi.flux_uniffi.StarredFilter
 
 private const val ANDROID_ARTICLE_TIMELINE_PAGE_SIZE = 64
 
-internal enum class AndroidArticleReadFilter {
-    Unread,
-    All,
+internal enum class AndroidArticleReadFilter(val storedValue: String) {
+    Unread("unread"),
+    All("all"),
+    ;
+
+    companion object {
+        fun fromStoredValue(value: String): AndroidArticleReadFilter =
+            entries.firstOrNull { it.storedValue == value } ?: Unread
+    }
 }
 
-internal enum class AndroidArticleSortOrder {
-    OldestFirst,
-    NewestFirst,
+internal enum class AndroidArticleSortOrder(val storedValue: String) {
+    OldestFirst("oldestFirst"),
+    NewestFirst("newestFirst"),
+    ;
+
+    companion object {
+        fun fromStoredValue(value: String): AndroidArticleSortOrder =
+            entries.firstOrNull { it.storedValue == value } ?: OldestFirst
+    }
 }
 
 internal enum class AndroidArticleAccessory {
@@ -37,8 +49,8 @@ internal enum class AndroidArticleRowLayoutVariant {
 }
 
 /**
- * Transient Article List selection. Scope comes from the app shell while read/sort remain
- * presentation controls; none of this state is persisted as a second domain truth.
+ * Article List selection. Scope comes from the app shell and remains session-transient;
+ * read filter and sort order are persisted platform-locally through [AndroidTimelinePreferences].
  */
 internal data class AndroidArticleTimelineSelection(
     val scope: AndroidNewsScope,

@@ -73,6 +73,7 @@ internal fun AdaptiveAppShell(
     readerStore: AndroidReaderStore,
     articleOpenResolver: AndroidArticleOpenResolver,
     navigationPreferences: AndroidNavigationPreferences,
+    timelinePreferences: AndroidTimelinePreferences,
     systemNotifications: AndroidSystemNotificationManager,
     widgetProjection: AndroidWidgetProjectionCoordinator,
     widgetRouting: AndroidWidgetRouting,
@@ -100,6 +101,10 @@ internal fun AdaptiveAppShell(
     var preferenceState by remember { mutableStateOf<AndroidNavigationPreferenceState?>(null) }
     var startupScopeApplied by remember(timelineStore, sessionGeneration) {
         mutableStateOf(retainedTimelineSelection != null)
+    }
+    var timelinePreferenceState by remember { mutableStateOf<AndroidTimelinePreferenceState?>(null) }
+    var timelineListControlsApplied by remember(timelineStore, sessionGeneration) {
+        mutableStateOf(false)
     }
     val navigationRefreshes = remember { Channel<Unit>(capacity = Channel.CONFLATED) }
     val navigationLoadError = stringResource(R.string.audit_navigation_load)
@@ -141,6 +146,34 @@ internal fun AdaptiveAppShell(
     }
     LaunchedEffect(navigationPreferences) {
         navigationPreferences.state.collect { preferenceState = it }
+    }
+    LaunchedEffect(timelinePreferences) {
+        timelinePreferences.state.collect { timelinePreferenceState = it }
+    }
+    LaunchedEffect(timelinePreferenceState) {
+        val preferences = timelinePreferenceState ?: return@LaunchedEffect
+        if (timelineListControlsApplied) return@LaunchedEffect
+        timelineListControlsApplied = true
+        timelineSelection = AndroidTimelineListControlPolicy.resolveInitialControls(
+            selection = timelineSelection,
+            persisted = preferences,
+            hasRetainedSessionSelection = retainedTimelineSelection != null,
+        )
+    }
+    LaunchedEffect(
+        timelineSelection.readFilter,
+        timelineSelection.sort,
+        timelinePreferenceState,
+        timelineListControlsApplied,
+    ) {
+        if (!timelineListControlsApplied) return@LaunchedEffect
+        val preferences = timelinePreferenceState ?: return@LaunchedEffect
+        if (timelineSelection.readFilter != preferences.readFilter) {
+            timelinePreferences.setReadFilter(timelineSelection.readFilter)
+        }
+        if (timelineSelection.sort != preferences.sort) {
+            timelinePreferences.setSortOrder(timelineSelection.sort)
+        }
     }
     LaunchedEffect(preferenceState, navigation.projection) {
         if (!startupScopeApplied) {

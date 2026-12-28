@@ -48,6 +48,8 @@ private struct IOSPendingScrolloverUndoPresentation {
         static let showArticleCount = "FluxNews.iOS.showArticleCount"
         static let showRelativePublicationTime = "FluxNews.iOS.showRelativePublicationTime"
         static let clickOnNews = "FluxNews.clickOnNews"
+        static let unreadOnly = "FluxNews.iOS.unreadOnly"
+        static let newestFirst = "FluxNews.iOS.newestFirst"
         static let leadingSwipeFull = "FluxNews.iOS.leadingSwipeFull"
         static let leadingSwipeAdditional = "FluxNews.iOS.leadingSwipeAdditional"
         static let trailingSwipeFull = "FluxNews.iOS.trailingSwipeFull"
@@ -211,6 +213,8 @@ private struct IOSPendingScrolloverUndoPresentation {
         showArticleCount = defaults.object(forKey: Key.showArticleCount) as? Bool ?? true
         showRelativePublicationTime = defaults.object(forKey: Key.showRelativePublicationTime) as? Bool ?? false
         clickOnNews = defaults.string(forKey: Key.clickOnNews).flatMap(ClickOnNews.init(rawValue:)) ?? .openLink
+        unreadOnly = defaults.object(forKey: Key.unreadOnly) as? Bool ?? true
+        newestFirst = defaults.object(forKey: Key.newestFirst) as? Bool ?? false
         articleSwipeConfiguration = Self.loadArticleSwipeConfiguration(defaults: defaults)
     }
 
@@ -724,7 +728,7 @@ private struct IOSPendingScrolloverUndoPresentation {
     func openWidgetScope(_ selection: WidgetContentSelection) {
         switch selection.scope {
         case .allNews:
-            unreadOnly = true
+            assignUnreadOnly(true)
             select(.all)
         case .bookmarks:
             select(.starred)
@@ -733,14 +737,14 @@ private struct IOSPendingScrolloverUndoPresentation {
                   catalog.categories.contains(where: { $0.id == id }) else {
                 return
             }
-            unreadOnly = true
+            assignUnreadOnly(true)
             select(.category(id))
         case .feed:
             guard let id = selection.feedID,
                   catalog.feeds.contains(where: { $0.id == id }) else {
                 return
             }
-            unreadOnly = true
+            assignUnreadOnly(true)
             select(.feed(id))
         }
     }
@@ -807,7 +811,7 @@ private struct IOSPendingScrolloverUndoPresentation {
 
     func setUnreadOnly(_ value: Bool) {
         guard unreadOnly != value else { return }
-        unreadOnly = value
+        assignUnreadOnly(value)
         readLifecycle.invalidateNavigation()
         resetPresentationState()
         loadVisibleArticles(resetSnapshot: true)
@@ -816,9 +820,16 @@ private struct IOSPendingScrolloverUndoPresentation {
     func setNewestFirst(_ value: Bool) {
         guard newestFirst != value else { return }
         newestFirst = value
+        defaults.set(value, forKey: Key.newestFirst)
         resetPresentationState()
         loadVisibleArticles(resetSnapshot: true)
         requestScrollReset()
+    }
+
+    /// Assigns the read filter and persists it so the Article List controls survive app restarts.
+    private func assignUnreadOnly(_ value: Bool) {
+        unreadOnly = value
+        defaults.set(value, forKey: Key.unreadOnly)
     }
     func setStartupScope(_ value: StartupScopePreference) { startupScope = value; defaults.set(value.rawValue, forKey: Key.startupScope) }
     func setStartupCategoryID(_ value: Int64?) { startupCategoryID = value; defaults.set(value, forKey: Key.startupCategoryID) }

@@ -55,7 +55,7 @@ The scheduling mechanism is platform-specific: for example BGTaskScheduler on Ap
 
 Expansion state, drawer/sheet visibility, and similar presentation state remain platform-local.
 
-`Unread Only` and article sort direction are transient Article List presentation controls, not persistent global Settings.
+`Unread Only` and article sort direction are persistent Article List presentation controls: the chosen read filter and sort direction are stored platform-locally and restored after an app restart. They apply globally across all scopes; the selected scope itself still follows the startup-scope preference and is not persisted as a second durable truth.
 
 A semantic list reset caused by scope/filter/sort or another explicitly defined reset event returns the Article List to its natural starting position. The mechanism is platform-specific. iOS keeps the owned Timeline controller and moves its current UIKit table-based Timeline to the natural scroll edge so the system navigation chrome follows its normal Large Title behavior; Android must use its own native list/navigation semantics rather than copying that implementation.
 

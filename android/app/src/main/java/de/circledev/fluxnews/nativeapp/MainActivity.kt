@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
         val readerStore = application.readerStore
         val articleOpenResolver = application.articleOpenResolver
         val navigationPreferences = application.navigationPreferences
+        val timelinePreferences = application.timelinePreferences
         val articlePreferences = application.articlePreferences
         val actionBarPreferences = application.actionBarPreferences
         val configurationBackup = application.configurationBackup
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                         readerStore,
                         articleOpenResolver,
                         navigationPreferences,
+                        timelinePreferences,
                         backgroundSync,
                         systemNotifications,
                         widgetProjection,
@@ -159,6 +161,7 @@ private fun FluxNewsApp(
     readerStore: AndroidReaderStore,
     articleOpenResolver: AndroidArticleOpenResolver,
     navigationPreferences: AndroidNavigationPreferences,
+    timelinePreferences: AndroidTimelinePreferences,
     backgroundSync: AndroidBackgroundSync,
     systemNotifications: AndroidSystemNotificationManager,
     widgetProjection: AndroidWidgetProjectionCoordinator,
@@ -220,6 +223,7 @@ private fun FluxNewsApp(
                 readerStore = readerStore,
                 articleOpenResolver = articleOpenResolver,
                 navigationPreferences = navigationPreferences,
+                timelinePreferences = timelinePreferences,
                 systemNotifications = systemNotifications,
                 widgetProjection = widgetProjection,
                 widgetRouting = widgetRouting,

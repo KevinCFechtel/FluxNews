@@ -141,6 +141,7 @@ class FluxApplication : Application(), SingletonImageLoader.Factory {
         )
     }
     internal val navigationPreferences: AndroidNavigationPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AndroidNavigationPreferences(preferenceStore) }
+    internal val timelinePreferences: AndroidTimelinePreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AndroidTimelinePreferences(preferenceStore) }
     internal val articlePreferences: AndroidArticlePreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AndroidArticlePreferences(preferenceStore) }
     internal val actionBarPreferences: AndroidActionBarPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AndroidActionBarPreferences(preferenceStore) }
     internal val configurationBackup: AndroidConfigurationBackupController by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
