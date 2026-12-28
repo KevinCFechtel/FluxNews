@@ -143,7 +143,7 @@ final class BrowserPresentationTests: XCTestCase {
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
         let compactStart = try XCTUnwrap(source.range(of: "    private var compact: some View {"))
         let compactEnd = try XCTUnwrap(source.range(
-            of: "    private var articleTextBelowMetadata: some View {",
+            of: "    private func articleTextBelowMetadata(includePreview: Bool = true) -> some View {",
             range: compactStart.upperBound..<source.endIndex
         ))
         let compact = String(source[compactStart.lowerBound..<compactEnd.lowerBound])
@@ -184,7 +184,7 @@ final class BrowserPresentationTests: XCTestCase {
             range: noImageStart.lowerBound..<source.endIndex
         ))
         let noImageLayout = String(source[noImageStart.lowerBound..<noImageEnd.lowerBound])
-        let preview = try XCTUnwrap(noImageLayout.range(of: "Text(article.preview)"))
+        let preview = try XCTUnwrap(noImageLayout.range(of: "previewTextView"))
         let minimumHeight = try XCTUnwrap(noImageLayout.range(
             of: ".frame(minHeight: ArticleHoverActionsLayout.minimumOverlayHeight"
         ))
