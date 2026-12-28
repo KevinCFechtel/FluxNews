@@ -10307,6 +10307,47 @@
         }
       }
     },
+    "Long press to mark all as read without confirmation": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        }
+      }
+    },
     "Mark as Read": {
       "extractionState": "manual",
       "localizations": {

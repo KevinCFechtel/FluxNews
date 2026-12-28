@@ -226,6 +226,8 @@ Its semantics are:
 - mutation must succeed before navigation occurs;
 - plain `Mark All as Read` never changes scope.
 
+A long press on `Mark All as Read` executes the scope-level mark-as-read immediately without the confirmation dialog: as `Mark All as Read & Next` when a next scope exists, otherwise as plain `Mark All as Read` without changing scope. The long press is an additional shortcut on directly presented action slots only (overflow menus do not support the gesture); the configurable `markAllReadAndNext` action with its confirmation dialog remains the discoverable path, and platforms expose the shortcut to assistive technology (Android custom accessibility action, iOS accessibility hint).
+
 ## 9. Semantic mobile actions and overflow
 
 Mobile UI actions should have stable semantic identities independent of where a platform presents them. Current/future examples include:

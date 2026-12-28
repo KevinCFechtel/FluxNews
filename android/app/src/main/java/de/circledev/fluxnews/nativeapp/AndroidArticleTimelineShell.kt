@@ -2,6 +2,7 @@ package de.circledev.fluxnews.nativeapp
 
 import android.content.res.Configuration
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -53,12 +56,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,6 +185,9 @@ internal fun NewsRootContent(
     val unableToOpenArticle = stringResource(R.string.audit_article_open)
     var markReadRequest by remember { mutableStateOf<AndroidPendingMarkRead?>(null) }
     var markReadRunning by remember { mutableStateOf(false) }
+    val markAllReadLongPressLabel = stringResource(
+        if (nextScope != null) R.string.audit_timeline_mark_next else R.string.audit_timeline_mark_all
+    )
     val context = androidx.compose.ui.platform.LocalContext.current
 
     fun openReader(article: uniffi.flux_uniffi.ArticleSummary) {
@@ -255,6 +267,34 @@ internal fun NewsRootContent(
         }
     }
 
+    fun executeMarkReadWorkflow(workflow: AndroidMarkReadWorkflow, targetNextScope: AndroidNewsScope?) {
+        if (markReadRunning) return
+        markReadRunning = true
+        actionScope.launch {
+            val succeeded = timelineStore.markCurrentScopeAsRead(
+                reloadCurrentScope = workflow == AndroidMarkReadWorkflow.Read,
+            )
+            if (
+                succeeded &&
+                workflow == AndroidMarkReadWorkflow.ReadAndNext &&
+                targetNextScope != null
+            ) {
+                onSelectionChanged(selection.selectingScope(targetNextScope))
+            }
+            markReadRunning = false
+        }
+    }
+
+    fun executeMarkAllReadLongPress() {
+        if (markReadRequest != null) return
+        executeMarkReadWorkflow(
+            workflow = AndroidArticleListActionPolicy.markAllReadLongPressWorkflow(
+                hasNextScope = nextScope != null,
+            ),
+            targetNextScope = nextScope,
+        )
+    }
+
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
     val actionCapsuleScale = androidActionCapsuleScale(density.fontScale)
@@ -326,6 +366,8 @@ internal fun NewsRootContent(
                                     onCancelManualSync = syncCoordinator::cancelManualSync,
                                     onSelectionChanged = onSelectionChanged,
                                     onAction = ::executeArticleListAction,
+                                    onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                    markAllReadLongPressLabel = markAllReadLongPressLabel,
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
                             },
@@ -379,6 +421,8 @@ internal fun NewsRootContent(
                                         onCancelManualSync = syncCoordinator::cancelManualSync,
                                         onSelectionChanged = onSelectionChanged,
                                         onAction = ::executeArticleListAction,
+                                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                        markAllReadLongPressLabel = markAllReadLongPressLabel,
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
                                 }
@@ -423,6 +467,8 @@ internal fun NewsRootContent(
                                         onCancelManualSync = syncCoordinator::cancelManualSync,
                                         onSelectionChanged = onSelectionChanged,
                                         onAction = ::executeArticleListAction,
+                                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                        markAllReadLongPressLabel = markAllReadLongPressLabel,
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
                                 }
@@ -503,6 +549,8 @@ internal fun NewsRootContent(
                         onCancelManualSync = syncCoordinator::cancelManualSync,
                         onSelectionChanged = onSelectionChanged,
                         onAction = ::executeArticleListAction,
+                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                        markAllReadLongPressLabel = markAllReadLongPressLabel,
                         embeddedInDock = true,
                     )
                 }
@@ -520,6 +568,8 @@ internal fun NewsRootContent(
                     onCancelManualSync = syncCoordinator::cancelManualSync,
                     onSelectionChanged = onSelectionChanged,
                     onAction = ::executeArticleListAction,
+                    onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                    markAllReadLongPressLabel = markAllReadLongPressLabel,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.navigationBars)
@@ -583,20 +633,7 @@ internal fun NewsRootContent(
                     enabled = !markReadRunning,
                     onClick = {
                         markReadRequest = null
-                        markReadRunning = true
-                        actionScope.launch {
-                            val succeeded = timelineStore.markCurrentScopeAsRead(
-                                reloadCurrentScope = request.workflow == AndroidMarkReadWorkflow.Read,
-                            )
-                            if (
-                                succeeded &&
-                                request.workflow == AndroidMarkReadWorkflow.ReadAndNext &&
-                                request.nextScope != null
-                            ) {
-                                onSelectionChanged(selection.selectingScope(request.nextScope))
-                            }
-                            markReadRunning = false
-                        }
+                        executeMarkReadWorkflow(request.workflow, request.nextScope)
                     },
                 ) {
                     Text(title, color = MaterialTheme.colorScheme.error)
@@ -614,17 +651,13 @@ internal fun NewsRootContent(
     }
 }
 
-private enum class AndroidMarkReadWorkflow {
-    Read,
-    ReadAndNext,
-}
-
 private data class AndroidPendingMarkRead(
     val workflow: AndroidMarkReadWorkflow,
     val nextScope: AndroidNewsScope?,
 )
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun AndroidArticleActionCapsule(
     selection: AndroidArticleTimelineSelection,
     resolvedActions: AndroidArticleListResolvedActions,
@@ -636,6 +669,8 @@ private fun AndroidArticleActionCapsule(
     onCancelManualSync: () -> Boolean,
     onSelectionChanged: (AndroidArticleTimelineSelection) -> Unit,
     onAction: (AndroidActionBarAction) -> Unit,
+    onMarkAllReadLongPress: () -> Unit,
+    markAllReadLongPressLabel: String,
     modifier: Modifier = Modifier,
     embeddedInDock: Boolean = false,
 ) {
@@ -645,6 +680,8 @@ private fun AndroidArticleActionCapsule(
     val manualSyncing =
         (syncState as? AndroidSyncCoordinator.State.Syncing)?.reason == SyncReason.MANUAL
     val darkMode = isSystemInDarkTheme()
+    val haptics = LocalHapticFeedback.current
+    val contentColor = LocalContentColor.current
     val buttonSize = 44.dp * scale
     val iconSize = 20.dp * scale
     val progressSize = 30.dp * scale
@@ -719,16 +756,58 @@ private fun AndroidArticleActionCapsule(
                 }
 
                 resolvedActions.direct.forEach { action ->
-                    IconButton(
-                        enabled = actionsEnabled,
-                        onClick = { perform(action) },
-                        modifier = Modifier.size(buttonSize),
-                    ) {
-                        Icon(
-                            painter = painterResource(articleListActionIcon(action, selection)),
-                            contentDescription = articleListActionContentDescription(action, selection),
-                            modifier = Modifier.size(iconSize),
-                        )
+                    if (action == AndroidActionBarAction.MarkAllRead) {
+                        // Long-press runs the mark-read workflow immediately without the
+                        // confirmation dialog (ReadAndNext when a next scope exists).
+                        // Overflow menu items cannot offer the gesture; TalkBack gets the
+                        // same function through a custom accessibility action.
+                        Box(
+                            modifier = Modifier
+                                .size(buttonSize)
+                                .minimumInteractiveComponentSize()
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(label = markAllReadLongPressLabel) {
+                                            onMarkAllReadLongPress()
+                                            true
+                                        },
+                                    )
+                                }
+                                .combinedClickable(
+                                    enabled = actionsEnabled,
+                                    onClick = { perform(action) },
+                                    onLongClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onMarkAllReadLongPress()
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(articleListActionIcon(action, selection)),
+                                contentDescription = articleListActionContentDescription(action, selection),
+                                modifier = Modifier.size(iconSize),
+                                tint = if (actionsEnabled) {
+                                    contentColor
+                                } else {
+                                    // Material 3 disabled emphasis (ContentAlpha.disabled equivalent)
+                                    contentColor.copy(alpha = 0.38f)
+                                },
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            enabled = actionsEnabled,
+                            onClick = { perform(action) },
+                            modifier = Modifier.size(buttonSize),
+                        ) {
+                            Icon(
+                                painter = painterResource(articleListActionIcon(action, selection)),
+                                contentDescription = articleListActionContentDescription(action, selection),
+                                modifier = Modifier.size(iconSize),
+                            )
+                        }
                     }
                 }
 

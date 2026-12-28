@@ -507,6 +507,17 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
     }
 
+    func testMarkAllReadLongPressWorkflowPrefersNextScope() {
+        XCTAssertEqual(
+            IOSArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope: true),
+            .readAndNext
+        )
+        XCTAssertEqual(
+            IOSArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope: false),
+            .read
+        )
+    }
+
     @MainActor
     func testArticleListActionPreferencesRoundTripPersistedOrder() {
         let suite = "FluxNews.ArticleListActionPreferences.\(UUID().uuidString)"

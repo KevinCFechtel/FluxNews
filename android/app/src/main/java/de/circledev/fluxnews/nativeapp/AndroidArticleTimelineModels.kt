@@ -38,6 +38,11 @@ internal enum class AndroidArticleAccessory {
     Audio,
 }
 
+internal enum class AndroidMarkReadWorkflow {
+    Read,
+    ReadAndNext,
+}
+
 internal enum class AndroidArticleRowLayoutVariant {
     Compact,
     VisualTextOnly,
