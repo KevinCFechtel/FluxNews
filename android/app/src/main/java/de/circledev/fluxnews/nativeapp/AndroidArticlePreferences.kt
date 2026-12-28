@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal val LocalAndroidArticlePreferences = staticCompositionLocalOf<AndroidArticlePreferences> { error("AndroidArticlePreferences was not provided") }
 
-enum class AndroidArticleOpenPreference(val storedValue: String, val displayName: String) { OriginalLink("original", "Original link"), Reader("reader", "Reader"); companion object { fun fromStoredValue(value: String) = entries.firstOrNull { it.storedValue == value } ?: OriginalLink } }
+enum class AndroidArticleOpenPreference(val storedValue: String, val displayName: String) { OriginalLink("original", "Original link"), Reader("reader", "Reader"), PreviewReader("previewReader", "Browser + Reader"); companion object { fun fromStoredValue(value: String) = entries.firstOrNull { it.storedValue == value } ?: OriginalLink } }
 internal enum class AndroidArticlePresentationMode(val storedValue: String, val displayName: String) { Compact("compact", "Compact"), Visual("visual", "Visual"), VisualCompact("visualCompact", "Visual Compact"); companion object { fun fromStoredValue(value: String) = entries.firstOrNull { it.storedValue == value } ?: Visual } }
 internal enum class AndroidArticlePreviewLines(val lineCount: Int, val displayName: String) { Compact(2, "2 lines"), Standard(3, "3 lines"), Extended(5, "5 lines"); companion object { fun fromStoredValue(value: Int) = entries.firstOrNull { it.lineCount == value } ?: Standard } }
 internal enum class AndroidArticleSwipeSide { Leading, Trailing }

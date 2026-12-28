@@ -14,6 +14,15 @@ class AndroidArticlePreferencesTest {
     }
 
     @Test
+    fun splitOpenPreferenceStoredValueRoundTrips() {
+        assertEquals("previewReader", AndroidArticleOpenPreference.PreviewReader.storedValue)
+        assertEquals(
+            AndroidArticleOpenPreference.PreviewReader,
+            AndroidArticleOpenPreference.fromStoredValue("previewReader"),
+        )
+    }
+
+    @Test
     fun defaultStateMatchesSharedArticlePresentationBaseline() {
         val state = AndroidArticlePreferenceState()
         assertEquals(AndroidArticleOpenPreference.OriginalLink, state.openArticle)

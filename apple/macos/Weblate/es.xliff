@@ -63,6 +63,7 @@
       <trans-unit id="Blocklist Rules" xml:space="preserve"><source>Blocklist Rules</source></trans-unit>
       <trans-unit id="bookmarked" xml:space="preserve"><source>bookmarked</source></trans-unit>
       <trans-unit id="Bookmarks" xml:space="preserve"><source>Bookmarks</source></trans-unit>
+      <trans-unit id="Browser + Reader" xml:space="preserve"><source>Browser + Reader</source></trans-unit>
       <trans-unit id="BSD 3-Clause License" xml:space="preserve"><source>BSD 3-Clause License</source></trans-unit>
       <trans-unit id="Build" xml:space="preserve"><source>Build</source></trans-unit>
       <trans-unit id="Cancel" xml:space="preserve"><source>Cancel</source></trans-unit>
@@ -351,6 +352,7 @@
       <trans-unit id="Value" xml:space="preserve"><source>Value</source></trans-unit>
       <trans-unit id="Version" xml:space="preserve"><source>Version</source></trans-unit>
       <trans-unit id="When enabled, FluxNews may refresh news in the background and when you return to the app. Manual Sync remains available at all times." xml:space="preserve"><source>When enabled, FluxNews may refresh news in the background and when you return to the app. Manual Sync remains available at all times.</source></trans-unit>
+      <trans-unit id="With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser." xml:space="preserve"><source>With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.</source></trans-unit>
     </body>
   </file>
 </xliff>

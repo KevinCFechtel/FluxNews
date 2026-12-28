@@ -41,6 +41,113 @@ class AndroidArticleReaderTest {
     }
 
     @Test
+    fun splitOpenPolicyRoutesOnlyPreviewTextToReader() {
+        assertEquals(
+            AndroidNormalOpenDestination.Reader,
+            AndroidArticleOpenPolicy.destination(
+                AndroidArticleOpenPreference.PreviewReader,
+                openInMiniflux = false,
+                originalUrl = "https://example.test/original",
+                minifluxUrl = "https://example.test/miniflux",
+                tapTarget = AndroidArticleOpenTapTarget.PreviewText,
+            ),
+        )
+        assertEquals(
+            AndroidNormalOpenDestination.Reader,
+            AndroidArticleOpenPolicy.destination(
+                AndroidArticleOpenPreference.PreviewReader,
+                openInMiniflux = true,
+                originalUrl = "https://example.test/original",
+                minifluxUrl = "https://example.test/miniflux",
+                tapTarget = AndroidArticleOpenTapTarget.PreviewText,
+            ),
+        )
+    }
+
+    @Test
+    fun splitOpenPolicyRoutesEveryOtherTargetLikeOriginalLink() {
+        assertEquals(
+            AndroidNormalOpenDestination.Web("https://example.test/original"),
+            AndroidArticleOpenPolicy.destination(
+                AndroidArticleOpenPreference.PreviewReader,
+                openInMiniflux = false,
+                originalUrl = "https://example.test/original",
+                minifluxUrl = "https://example.test/miniflux",
+                tapTarget = AndroidArticleOpenTapTarget.Other,
+            ),
+        )
+        assertEquals(
+            AndroidNormalOpenDestination.Web("https://example.test/miniflux"),
+            AndroidArticleOpenPolicy.destination(
+                AndroidArticleOpenPreference.PreviewReader,
+                openInMiniflux = true,
+                originalUrl = "https://example.test/original",
+                minifluxUrl = "https://example.test/miniflux",
+                tapTarget = AndroidArticleOpenTapTarget.Other,
+            ),
+        )
+        // Default tap target stays the non-preview behavior for tap sources
+        // without row geometry (for example widget taps).
+        assertEquals(
+            AndroidNormalOpenDestination.Web("https://example.test/original"),
+            AndroidArticleOpenPolicy.destination(
+                AndroidArticleOpenPreference.PreviewReader,
+                openInMiniflux = false,
+                originalUrl = "https://example.test/original",
+                minifluxUrl = "https://example.test/miniflux",
+            ),
+        )
+    }
+
+    @Test
+    fun opensReaderDirectlyOnlyForReaderPreferenceOrSplitPreviewTap() {
+        assertEquals(
+            true,
+            AndroidArticleOpenPolicy.opensReaderDirectly(
+                AndroidArticleOpenPreference.Reader,
+                AndroidArticleOpenTapTarget.Other,
+            ),
+        )
+        assertEquals(
+            true,
+            AndroidArticleOpenPolicy.opensReaderDirectly(
+                AndroidArticleOpenPreference.PreviewReader,
+                AndroidArticleOpenTapTarget.PreviewText,
+            ),
+        )
+        assertEquals(
+            false,
+            AndroidArticleOpenPolicy.opensReaderDirectly(
+                AndroidArticleOpenPreference.PreviewReader,
+                AndroidArticleOpenTapTarget.Other,
+            ),
+        )
+        assertEquals(
+            false,
+            AndroidArticleOpenPolicy.opensReaderDirectly(
+                AndroidArticleOpenPreference.OriginalLink,
+                AndroidArticleOpenTapTarget.PreviewText,
+            ),
+        )
+    }
+
+    @Test
+    fun tapPolicyContainsPointMatchesRectContainsSemantics() {
+        // Left/top inclusive, right/bottom exclusive.
+        assertEquals(true, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 10f, 100f))
+        assertEquals(true, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 50f, 120f))
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 210f, 120f))
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 50f, 160f))
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 9f, 120f))
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 50f, 99f))
+        // Zero-size rects (empty preview) never contain a tap position.
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 10f, 100f, 10f, 100f))
+        // A point between two preview rects belongs to neither.
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 100f, 210f, 160f, 50f, 165f))
+        assertEquals(false, AndroidArticleOpenTapPolicy.containsPoint(10f, 170f, 310f, 200f, 50f, 165f))
+    }
+
+    @Test
     fun staleReaderCompletionCannotReplaceNewerArticle() = runBlocking {
         val firstRelease = CompletableDeferred<Unit>()
         val first = ReaderDocument(emptyList(), false, false)

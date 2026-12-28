@@ -195,19 +195,22 @@ internal fun NewsRootContent(
         readerStore.open(article, AndroidReaderSource.Timeline)
     }
 
-    fun openArticle(article: uniffi.flux_uniffi.ArticleSummary) {
+    fun openArticle(
+        article: uniffi.flux_uniffi.ArticleSummary,
+        tapTarget: AndroidArticleOpenTapTarget = AndroidArticleOpenTapTarget.Other,
+    ) {
         timelineStore.requestSetRead(
             articleId = article.id,
             read = true,
             removeWhenRead = articlePreferences.removeArticlesWhenRead,
             providesFeedback = false,
         )
-        if (articlePreferences.openArticle == AndroidArticleOpenPreference.Reader) {
+        if (AndroidArticleOpenPolicy.opensReaderDirectly(articlePreferences.openArticle, tapTarget)) {
             openReader(article)
             return
         }
         actionScope.launch {
-            when (val destination = articleOpenResolver.resolve(article, articlePreferences.openArticle)) {
+            when (val destination = articleOpenResolver.resolve(article, articlePreferences.openArticle, tapTarget)) {
                 AndroidNormalOpenDestination.Reader -> openReader(article)
                 is AndroidNormalOpenDestination.Web -> {
                     if (!AndroidArticlePlatformActions.openUrl(context, destination.url)) {

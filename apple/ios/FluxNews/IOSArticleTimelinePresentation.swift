@@ -157,12 +157,13 @@ struct IOSUIKitArticleTimelineView: UIViewControllerRepresentable {
     let feedIconRequestRevision: UInt64
     let scrollResetRevision: UInt64
     let markReadOnScrolloverEnabled: Bool
+    var previewOpensReader: Bool = false
     var swipeConfiguration: IOSArticleSwipeConfiguration = .defaultConfiguration
     var audioActionStates: [Int64: IOSArticleAudioActionState] = [:]
     let showsRefreshControl: Bool
     let naturalTopContentInset: CGFloat
     var usesNativeTopEdgeEffect = true
-    let onArticleTap: (ArticleSummary) -> Void
+    let onArticleTap: (ArticleSummary, ArticleOpenTapTarget) -> Void
     let onArticleAction: (ArticleSummary, IOSArticleContextAction) -> Void
     var onArticleMediaAction: (ArticleSummary, IOSArticleMediaAction) -> Void = { _, _ in }
     let onSetRead: (ArticleSummary, Bool) -> Void
@@ -213,6 +214,7 @@ struct IOSUIKitArticleTimelineView: UIViewControllerRepresentable {
             feedIconRequestRevision: feedIconRequestRevision,
             scrollResetRevision: scrollResetRevision,
             markReadOnScrolloverEnabled: markReadOnScrolloverEnabled,
+            previewOpensReader: previewOpensReader,
             swipeConfiguration: swipeConfiguration,
             audioActionStates: audioActionStates,
             showsRefreshControl: showsRefreshControl,

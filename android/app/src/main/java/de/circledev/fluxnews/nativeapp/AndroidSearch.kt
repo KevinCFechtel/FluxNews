@@ -692,14 +692,17 @@ internal fun AndroidSearchDestination(
         store.requestSetRead(article.id, true, providesFeedback = false)
         readerStore.open(article, AndroidReaderSource.Search)
     }
-    fun openNormal(article: ArticleSummary) {
+    fun openNormal(
+        article: ArticleSummary,
+        tapTarget: AndroidArticleOpenTapTarget = AndroidArticleOpenTapTarget.Other,
+    ) {
         store.requestSetRead(article.id, true, providesFeedback = false)
-        if (preferences.openArticle == AndroidArticleOpenPreference.Reader) {
+        if (AndroidArticleOpenPolicy.opensReaderDirectly(preferences.openArticle, tapTarget)) {
             readerStore.open(article, AndroidReaderSource.Search)
             return
         }
         actionScope.launch {
-            when (val destination = openResolver.resolve(article, preferences.openArticle)) {
+            when (val destination = openResolver.resolve(article, preferences.openArticle, tapTarget)) {
                 AndroidNormalOpenDestination.Reader -> readerStore.open(article, AndroidReaderSource.Search)
                 is AndroidNormalOpenDestination.Web -> if (!AndroidArticlePlatformActions.openUrl(context, destination.url)) snackbar.showSnackbar(badArticleUrlMessage)
                 null -> snackbar.showSnackbar(articleOpenError)
@@ -871,6 +874,7 @@ internal fun AndroidSearchDestination(
                                 contentType = { article -> AndroidArticleRowPolicy.layoutVariant(preferences.presentationMode, article.imageUrl, availableWidthDp) },
                             ) { article ->
                                 val hasAudio = article.id in state.audioArticleIds
+                                val previewBounds = remember(article.id) { AndroidArticlePreviewBoundsState() }
                                 AndroidArticleSwipeContainer(
                                     article = article,
                                     hasAudio = hasAudio,
@@ -878,7 +882,8 @@ internal fun AndroidSearchDestination(
                                     mediaActionsEnabled = true,
                                     mediaState = state.mediaActionStates[article.id],
                                     rowWidth = maxWidth,
-                                    onOpen = { openNormal(article) },
+                                    onOpen = { target -> openNormal(article, target) },
+                                    previewBounds = previewBounds,
                                     onSwipeAction = { performSwipe(article, it) },
                                     onContextAction = { performContext(article, it) },
                                 ) {
@@ -892,6 +897,7 @@ internal fun AndroidSearchDestination(
                                         feedIconVariant = feedIconVariant,
                                         availableWidth = availableWidth,
                                         onRequestFeedIcon = { _, _ -> store.ensureFeedIcons(feedIconVariant) },
+                                        previewBounds = previewBounds,
                                     )
                                 }
                             }

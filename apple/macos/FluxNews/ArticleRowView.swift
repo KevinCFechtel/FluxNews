@@ -93,11 +93,7 @@ struct ArticleItem: View {
                     .buttonStyle(.plain)
 
                     HStack(alignment: .top, spacing: 10) {
-                        Button { onSelect(); store.open(article) } label: {
-                            articleTextBelowMetadata
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        articleTextOpenArea
 
                         quickActions
                             .opacity(hovered ? 1 : 0)
@@ -138,7 +134,15 @@ struct ArticleItem: View {
                             isRead: article.isRead,
                             showRelativeTime: store.showRelativePublicationTime,
                             hasAudio: hasAudio,
-                            previewLines: store.articlePreviewLines.rawValue
+                            previewLines: store.articlePreviewLines.rawValue,
+                            // Split open routing: while active the flow text view
+                            // hit-tests clicks itself (preview range -> Reader,
+                            // everything else -> normal open) instead of letting
+                            // the enclosing button handle every click.
+                            onTextTap: splitOpenActive ? { target in
+                                onSelect()
+                                store.open(article, tapTarget: target)
+                            } : nil
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
@@ -181,12 +185,17 @@ struct ArticleItem: View {
                     .focused($focusedControl, equals: .headline)
 
                     if !article.preview.isEmpty {
-                        Text(article.preview)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(store.articlePreviewLines.rawValue)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if splitOpenActive {
+                            Button { onSelect(); store.open(article, tapTarget: .previewText) } label: {
+                                previewTextView
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            previewTextView
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -224,11 +233,7 @@ struct ArticleItem: View {
                 .buttonStyle(.plain)
 
                 HStack(alignment: .top, spacing: 10) {
-                    Button { onSelect(); store.open(article) } label: {
-                        articleTextBelowMetadata
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    articleTextOpenArea
 
                     quickActions
                         .opacity(hovered ? 1 : 0)
@@ -246,16 +251,59 @@ struct ArticleItem: View {
         .contextMenu { actionMenu }
     }
 
-    private var articleTextBelowMetadata: some View {
+    /// Split open routing ("Browser + Reader"): only the preview text opens the
+    /// Reader; every other row area keeps the normal open routing.
+    private var splitOpenActive: Bool { store.clickOnNews == .previewReader }
+
+    @ViewBuilder
+    private var previewTextView: some View {
+        if !article.preview.isEmpty {
+            Text(article.preview)
+                .font(mode == .compact ? .caption : .subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(store.articlePreviewLines.rawValue)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    /// The headline/publication/preview block below the metadata row. Without the
+    /// split preference this is exactly the previous single open button; with
+    /// "Browser + Reader" the preview text becomes its own Reader button while the
+    /// headline area keeps the normal open routing.
+    @ViewBuilder
+    private var articleTextOpenArea: some View {
+        if splitOpenActive {
+            VStack(alignment: .leading, spacing: mode == .compact ? 3 : 5) {
+                Button { onSelect(); store.open(article) } label: {
+                    articleTextBelowMetadata(includePreview: false)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if !article.preview.isEmpty {
+                    Button { onSelect(); store.open(article, tapTarget: .previewText) } label: {
+                        previewTextView
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        } else {
+            Button { onSelect(); store.open(article) } label: {
+                articleTextBelowMetadata()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func articleTextBelowMetadata(includePreview: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: mode == .compact ? 3 : 5) {
             headline(lineLimit: mode == .compact ? 2 : 3)
             publicationRow
-            if !article.preview.isEmpty {
-                Text(article.preview)
-                    .font(mode == .compact ? .caption : .subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(store.articlePreviewLines.rawValue)
-                    .multilineTextAlignment(.leading)
+            if includePreview {
+                previewTextView
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -667,12 +715,16 @@ private struct VisualCompactFlowText: NSViewRepresentable {
     let showRelativeTime: Bool
     let hasAudio: Bool
     let previewLines: Int
+    /// Split open routing callback. While nil the view never intercepts mouse
+    /// events and the enclosing button keeps its stock behavior.
+    var onTextTap: ((ArticleOpenTapTarget) -> Void)? = nil
 
     func makeNSView(context: Context) -> VisualCompactFlowNSView {
         VisualCompactFlowNSView(frame: .zero)
     }
 
     func updateNSView(_ view: VisualCompactFlowNSView, context: Context) {
+        view.onTextTap = onTextTap
         view.setContent(
             title: title, date: date, readingTime: readingTime,
             preview: preview, isRead: isRead,
@@ -701,6 +753,11 @@ private final class VisualCompactFlowNSView: NSView {
     private var measuredWidth: CGFloat = 0
     private var measuredHeight: CGFloat = VisualCompactFlowMetrics.imageHeight
     private var needsLayoutUpdate = true
+    /// Split open routing: set by the representable; while nil, mouse events are
+    /// forwarded untouched so the enclosing SwiftUI button behaves as before.
+    var onTextTap: ((ArticleOpenTapTarget) -> Void)?
+    private var previewCharacterRange: NSRange?
+    private var pendingMouseDownTarget: ArticleOpenTapTarget?
 
     private struct Values: Equatable {
         let title: String
@@ -780,11 +837,17 @@ private final class VisualCompactFlowNSView: NSView {
         if !value.preview.isEmpty {
             let style = NSMutableParagraphStyle()
             style.lineBreakMode = .byWordWrapping
+            previewCharacterRange = NSRange(
+                location: text.length,
+                length: (value.preview as NSString).length
+            )
             text.append(NSAttributedString(string: value.preview, attributes: [
                 .font: VisualCompactFlowTypography.previewFont,
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .paragraphStyle: style
             ]))
+        } else {
+            previewCharacterRange = nil
         }
 
         // The preview remains subject to the configured 2/3/5-line limit.
@@ -805,6 +868,42 @@ private final class VisualCompactFlowNSView: NSView {
     override func layout() {
         super.layout()
         if bounds.width > 0 { _ = measure(width: bounds.width) }
+    }
+
+    // Split open routing: while `onTextTap` is set, clicks are hit-tested against
+    // the preview character range instead of reaching the enclosing button.
+    // mouseDown records the region, mouseUp fires only when the release lands in
+    // the same region, mirroring stock button behavior.
+    override func mouseDown(with event: NSEvent) {
+        guard onTextTap != nil else {
+            super.mouseDown(with: event)
+            return
+        }
+        pendingMouseDownTarget = classifyTapTarget(for: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let onTextTap, let pending = pendingMouseDownTarget else {
+            super.mouseUp(with: event)
+            return
+        }
+        pendingMouseDownTarget = nil
+        guard classifyTapTarget(for: event) == pending else { return }
+        onTextTap(pending)
+    }
+
+    private func classifyTapTarget(for event: NSEvent) -> ArticleOpenTapTarget {
+        manager.ensureLayout(for: container)
+        let point = convert(event.locationInWindow, from: nil)
+        let index = manager.characterIndex(
+            for: point,
+            in: container,
+            fractionOfDistanceBetweenInsertionPoints: nil
+        )
+        guard let range = previewCharacterRange, NSLocationInRange(index, range) else {
+            return .other
+        }
+        return .previewText
     }
 
     override func draw(_ dirtyRect: NSRect) {

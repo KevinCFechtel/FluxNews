@@ -19775,6 +19775,26 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Browser + Reader": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser + Reader"
+          }
+        }
+      }
+    },
+    "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei „Browser + Reader“ öffnet ein Tippen auf den Vorschautext den Artikel im Reader. Ein Tippen auf eine andere Stelle der Zeile – einschließlich der Überschrift – öffnet den Artikel im Browser."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

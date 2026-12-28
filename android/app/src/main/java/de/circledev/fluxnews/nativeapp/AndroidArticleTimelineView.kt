@@ -57,7 +57,7 @@ internal fun AndroidArticleTimeline(
     selection: AndroidArticleTimelineSelection,
     sessionGeneration: Long?,
     accountKey: String,
-    onOpenArticle: (ArticleSummary) -> Unit,
+    onOpenArticle: (ArticleSummary, AndroidArticleOpenTapTarget) -> Unit,
     onOpenReader: (ArticleSummary) -> Unit,
     categoryFeedIds: Set<Long> = emptySet(),
     topContentPadding: Dp = 0.dp,
@@ -387,6 +387,7 @@ internal fun AndroidArticleTimeline(
                     isStarred = presentation.isStarred,
                 )
             }
+            val previewBounds = remember(article.id) { AndroidArticlePreviewBoundsState() }
             AndroidArticleSwipeContainer(
                 article = presentedArticle,
                 hasAudio = hasAudio,
@@ -394,7 +395,8 @@ internal fun AndroidArticleTimeline(
                 mediaActionsEnabled = true,
                 mediaState = state.mediaActionStates[article.id],
                 rowWidth = maxWidth,
-                onOpen = { onOpenArticle(presentedArticle) },
+                onOpen = { target -> onOpenArticle(presentedArticle, target) },
+                previewBounds = previewBounds,
                 onSwipeAction = { action -> performSwipeAction(presentedArticle, action) },
                 onContextAction = { action -> performContextAction(presentedArticle, action) },
             ) {
@@ -408,6 +410,7 @@ internal fun AndroidArticleTimeline(
                     feedIconVariant = feedIconVariant,
                     availableWidth = availableWidth,
                     onRequestFeedIcon = store::ensureFeedIcon,
+                    previewBounds = previewBounds,
                 )
             }
         }

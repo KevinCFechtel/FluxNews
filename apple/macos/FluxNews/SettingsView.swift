@@ -588,6 +588,12 @@ private struct MacOSArticlesSettingsView: View {
             Picker("Open article", selection: Binding(get: { store.clickOnNews }, set: store.setClickOnNews)) {
                 Text("Original link").tag(ClickOnNews.openLink)
                 Text("Reader").tag(ClickOnNews.openDetailView)
+                Text("Browser + Reader").tag(ClickOnNews.previewReader)
+            }
+            if store.clickOnNews == .previewReader {
+                Text("With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             Picker("Presentation", selection: Binding(get: { store.articlePresentationMode }, set: store.setArticlePresentationMode)) {
                 ForEach(ArticlePresentationMode.allCases, id: \.self) { mode in

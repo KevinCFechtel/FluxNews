@@ -3,7 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @ObservedObject var store: IOSSearchStore
     var newsreaderStore: NewsreaderStore
-    let onArticleTap: (ArticleSummary) -> Void
+    let onArticleTap: (ArticleSummary, ArticleOpenTapTarget) -> Void
     let onArticleAction: (ArticleSummary, IOSArticleContextAction) -> Void
     let onArticleMediaAction: (ArticleSummary, IOSArticleMediaAction) -> Void
     let onSetRead: (ArticleSummary, Bool) -> Void
@@ -50,7 +50,7 @@ private struct SearchResultsContent: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var store: IOSSearchStore
     var newsreaderStore: NewsreaderStore
-    let onArticleTap: (ArticleSummary) -> Void
+    let onArticleTap: (ArticleSummary, ArticleOpenTapTarget) -> Void
     let onArticleAction: (ArticleSummary, IOSArticleContextAction) -> Void
     let onArticleMediaAction: (ArticleSummary, IOSArticleMediaAction) -> Void
     let onSetRead: (ArticleSummary, Bool) -> Void
@@ -86,6 +86,7 @@ private struct SearchResultsContent: View {
                     feedIconRequestRevision: newsreaderStore.feedIconRequestRevision,
                     scrollResetRevision: 0,
                     markReadOnScrolloverEnabled: false,
+                    previewOpensReader: newsreaderStore.clickOnNews == .previewReader,
                     swipeConfiguration: newsreaderStore.articleSwipeConfiguration,
                     audioActionStates: store.articleAudioActionStates,
                     showsRefreshControl: false,

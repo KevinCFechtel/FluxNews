@@ -5,7 +5,7 @@ struct ArticleListView: View {
     var store: NewsreaderStore
     var naturalTopContentInset: CGFloat = 0
     var usesNativeTopEdgeEffect = true
-    let onArticleTap: (ArticleSummary) -> Void
+    let onArticleTap: (ArticleSummary, ArticleOpenTapTarget) -> Void
     let onArticleAction: (ArticleSummary, IOSArticleContextAction) -> Void
     let onArticleMediaAction: (ArticleSummary, IOSArticleMediaAction) -> Void
 
@@ -32,6 +32,7 @@ struct ArticleListView: View {
                 feedIconRequestRevision: store.feedIconRequestRevision,
                 scrollResetRevision: store.scrollResetRevision,
                 markReadOnScrolloverEnabled: store.markReadOnScrolloverEnabled,
+                previewOpensReader: store.clickOnNews == .previewReader,
                 swipeConfiguration: store.articleSwipeConfiguration,
                 audioActionStates: store.articleAudioActionStates,
                 showsRefreshControl: true,

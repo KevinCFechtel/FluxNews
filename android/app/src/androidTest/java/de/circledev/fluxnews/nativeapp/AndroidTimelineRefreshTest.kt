@@ -118,7 +118,7 @@ class AndroidTimelineRefreshTest {
                                         selection = fixture.selection,
                                         sessionGeneration = 1L,
                                         accountKey = "refresh-fixture",
-                                        onOpenArticle = {},
+                                        onOpenArticle = { _, _ -> },
                                         onOpenReader = {},
                                         topContentPadding = 80.dp,
                                         bottomOverlayPadding = 100.dp,

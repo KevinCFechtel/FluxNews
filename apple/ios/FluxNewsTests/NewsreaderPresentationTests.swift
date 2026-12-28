@@ -2904,7 +2904,7 @@ final class NewsreaderPresentationTests: XCTestCase {
             ArticleListView(
                 store: store,
                 naturalTopContentInset: 76,
-                onArticleTap: { _ in },
+                onArticleTap: { _, _ in },
                 onArticleAction: { _, _ in },
                 onArticleMediaAction: { _, _ in }
             )
@@ -6006,6 +6006,32 @@ final class NewsreaderPresentationTests: XCTestCase {
         XCTAssertEqual(ArticleOpenRouting.action(clickOnNews: .openLink, openInMiniflux: true), .miniflux)
         XCTAssertEqual(ArticleOpenRouting.action(clickOnNews: .openLink, openInMiniflux: false), .original)
         XCTAssertEqual(ArticleOpenRouting.action(clickOnNews: .openDetailView, openInMiniflux: true), .detail)
+    }
+
+    func testPreviewReaderRoutesOnlyPreviewTextTapsToDetail() {
+        XCTAssertEqual(
+            ArticleOpenRouting.action(clickOnNews: .previewReader, openInMiniflux: false, tapTarget: .previewText),
+            .detail
+        )
+        XCTAssertEqual(
+            ArticleOpenRouting.action(clickOnNews: .previewReader, openInMiniflux: true, tapTarget: .previewText),
+            .detail
+        )
+    }
+
+    func testPreviewReaderRoutesOtherTapTargetsLikeOriginalLink() {
+        XCTAssertEqual(
+            ArticleOpenRouting.action(clickOnNews: .previewReader, openInMiniflux: false, tapTarget: .other),
+            .original
+        )
+        XCTAssertEqual(
+            ArticleOpenRouting.action(clickOnNews: .previewReader, openInMiniflux: true, tapTarget: .other),
+            .miniflux
+        )
+        // Tap sources without row geometry (widgets, VoiceOver activation)
+        // default to the non-preview behavior.
+        XCTAssertEqual(ArticleOpenRouting.action(clickOnNews: .previewReader, openInMiniflux: false), .original)
+        XCTAssertEqual(ClickOnNews(rawValue: "previewReader"), .previewReader)
     }
 
     @MainActor

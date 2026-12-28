@@ -432,6 +432,16 @@ Expose the relevant media settings, including:
 The UI must make clear that removing an item from the Listening List also
 removes its local downloads.
 
+### Split open routing addendum — 28 December 2026
+
+The shared product contract gained a third global Open Article routing, **Browser + Reader** (`ClickOnNews.previewReader`, raw value `previewReader`), implemented per MOBILE_PRODUCT_SEMANTICS.md §5:
+
+- the preference remains platform-local (UserDefaults key `FluxNews.clickOnNews`); no Core/UniFFI change was required;
+- only a click on the article preview text opens the Reader detail; clicks anywhere else on the row follow the Original link routing including the per-feed **Open in Miniflux** preference;
+- Visual/Compact rows render the preview text as its own button while the split routing is active; the Visual Compact flow text hit-tests clicks against the preview character range inside `VisualCompactFlowNSView` and otherwise forwards mouse events untouched, so stock button behavior is unchanged when the routing is not selected;
+- popover list and Search Results share the `ArticleItem` row; widget/keyboard/VoiceOver activation resolves to the non-preview behavior; the context menu's explicit Open/Open Detail View actions remain independent;
+- routing policy tests cover the previewReader matrix in `ReaderSettingsRoutingTests`.
+
 ### 5.3 Feed auto-download
 
 For every qualifying News in a feed with automatic audio download enabled:
