@@ -4570,7 +4570,11 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
         tracing::info!(target: "storage", "article preview reprocessing started");
         for (id, url, html) in &rows {
             let processed = crate::article::process(html, url, &[]);
-            tx.execute("UPDATE articles SET preview=?1,content_processing_version=?2 WHERE id=?3", params![processed.preview, crate::article::PROCESSING_VERSION, id]).map_err(sql_error)?;
+            tx.execute(
+                "UPDATE articles SET preview=?1,content_processing_version=?2 WHERE id=?3",
+                params![processed.preview, crate::article::PROCESSING_VERSION, id],
+            )
+            .map_err(sql_error)?;
         }
         tx.pragma_update(None, "user_version", 24)
             .map_err(sql_error)?;
