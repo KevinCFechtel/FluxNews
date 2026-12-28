@@ -28,7 +28,7 @@ struct ArticleListActionsSettingsView: View {
                 }
 
                 ForEach(preferences.actions) { action in
-                    if action == .markAllRead {
+                    if action == .markAllRead || action == .markAllReadAndNext {
                         // Discoverability for the long-press shortcut (issue #251): the
                         // gesture only exists on directly presented action slots.
                         VStack(alignment: .leading, spacing: 4) {

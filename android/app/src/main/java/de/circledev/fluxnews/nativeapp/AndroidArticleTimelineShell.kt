@@ -285,14 +285,13 @@ internal fun NewsRootContent(
         }
     }
 
-    fun executeMarkAllReadLongPress() {
+    fun executeActionLongPress(action: AndroidActionBarAction) {
         if (markReadRequest != null) return
-        executeMarkReadWorkflow(
-            workflow = AndroidArticleListActionPolicy.markAllReadLongPressWorkflow(
-                hasNextScope = nextScope != null,
-            ),
-            targetNextScope = nextScope,
-        )
+        val workflow = AndroidArticleListActionPolicy.longPressWorkflow(
+            action = action,
+            hasNextScope = nextScope != null,
+        ) ?: return
+        executeMarkReadWorkflow(workflow = workflow, targetNextScope = nextScope)
     }
 
     val layoutDirection = LocalLayoutDirection.current
@@ -366,7 +365,7 @@ internal fun NewsRootContent(
                                     onCancelManualSync = syncCoordinator::cancelManualSync,
                                     onSelectionChanged = onSelectionChanged,
                                     onAction = ::executeArticleListAction,
-                                    onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                    onActionLongPress = ::executeActionLongPress,
                                     markAllReadLongPressLabel = markAllReadLongPressLabel,
                                     modifier = Modifier.padding(end = 8.dp),
                                 )
@@ -421,7 +420,7 @@ internal fun NewsRootContent(
                                         onCancelManualSync = syncCoordinator::cancelManualSync,
                                         onSelectionChanged = onSelectionChanged,
                                         onAction = ::executeArticleListAction,
-                                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                        onActionLongPress = ::executeActionLongPress,
                                         markAllReadLongPressLabel = markAllReadLongPressLabel,
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
@@ -467,7 +466,7 @@ internal fun NewsRootContent(
                                         onCancelManualSync = syncCoordinator::cancelManualSync,
                                         onSelectionChanged = onSelectionChanged,
                                         onAction = ::executeArticleListAction,
-                                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                                        onActionLongPress = ::executeActionLongPress,
                                         markAllReadLongPressLabel = markAllReadLongPressLabel,
                                         modifier = Modifier.padding(end = 8.dp),
                                     )
@@ -549,7 +548,7 @@ internal fun NewsRootContent(
                         onCancelManualSync = syncCoordinator::cancelManualSync,
                         onSelectionChanged = onSelectionChanged,
                         onAction = ::executeArticleListAction,
-                        onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                        onActionLongPress = ::executeActionLongPress,
                         markAllReadLongPressLabel = markAllReadLongPressLabel,
                         embeddedInDock = true,
                     )
@@ -568,7 +567,7 @@ internal fun NewsRootContent(
                     onCancelManualSync = syncCoordinator::cancelManualSync,
                     onSelectionChanged = onSelectionChanged,
                     onAction = ::executeArticleListAction,
-                    onMarkAllReadLongPress = ::executeMarkAllReadLongPress,
+                    onActionLongPress = ::executeActionLongPress,
                     markAllReadLongPressLabel = markAllReadLongPressLabel,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -669,7 +668,7 @@ private fun AndroidArticleActionCapsule(
     onCancelManualSync: () -> Boolean,
     onSelectionChanged: (AndroidArticleTimelineSelection) -> Unit,
     onAction: (AndroidActionBarAction) -> Unit,
-    onMarkAllReadLongPress: () -> Unit,
+    onActionLongPress: (AndroidActionBarAction) -> Unit,
     markAllReadLongPressLabel: String,
     modifier: Modifier = Modifier,
     embeddedInDock: Boolean = false,
@@ -756,11 +755,19 @@ private fun AndroidArticleActionCapsule(
                 }
 
                 resolvedActions.direct.forEach { action ->
-                    if (action == AndroidActionBarAction.MarkAllRead) {
+                    if (
+                        action == AndroidActionBarAction.MarkAllRead ||
+                        action == AndroidActionBarAction.MarkAllReadAndNext
+                    ) {
                         // Long-press runs the mark-read workflow immediately without the
-                        // confirmation dialog (ReadAndNext when a next scope exists).
+                        // confirmation dialog (see AndroidArticleListActionPolicy.longPressWorkflow).
                         // Overflow menu items cannot offer the gesture; TalkBack gets the
                         // same function through a custom accessibility action.
+                        val longPressLabel = if (action == AndroidActionBarAction.MarkAllRead) {
+                            markAllReadLongPressLabel
+                        } else {
+                            articleListActionContentDescription(action, selection)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(buttonSize)
@@ -768,8 +775,8 @@ private fun AndroidArticleActionCapsule(
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
                                     customActions = listOf(
-                                        CustomAccessibilityAction(label = markAllReadLongPressLabel) {
-                                            onMarkAllReadLongPress()
+                                        CustomAccessibilityAction(label = longPressLabel) {
+                                            onActionLongPress(action)
                                             true
                                         },
                                     )
@@ -779,7 +786,7 @@ private fun AndroidArticleActionCapsule(
                                     onClick = { perform(action) },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onMarkAllReadLongPress()
+                                        onActionLongPress(action)
                                     },
                                 ),
                             contentAlignment = Alignment.Center,

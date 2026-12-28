@@ -1411,16 +1411,17 @@ The Flutter production migration consumes `iosToolbarActions` together with
 Existing native `articleListActionIDs` presence wins, including an explicitly
 empty native selection.
 
-A long press on a directly presented **Mark All as Read** action executes the
-mark-read workflow immediately without the confirmation dialog: as **Mark All as
-Read and Continue** when a following visible feed/category scope exists,
-otherwise as plain **Mark All as Read**. The gesture is an additional shortcut
-on direct action slots only (More menu content does not support it); the
-configurable Mark All as Read and Continue action with its confirmation dialog
-remains the discoverable path. VoiceOver users receive an accessibility hint on
-the button, and the execution emits warning sensory feedback. The Action Bar
-settings screen shows the same hint at the configured Mark All as Read option.
-(Added 28 December 2026, issue #251.)
+A long press on a directly presented **Mark All as Read** or **Mark All as Read
+and Continue** action executes the mark-read workflow immediately without the
+confirmation dialog: on **Mark All as Read** as **Mark All as Read and Continue**
+when a following visible feed/category scope exists, otherwise as plain
+**Mark All as Read**; on **Mark All as Read and Continue** always as that
+workflow. The gesture is an additional shortcut on direct action slots only
+(More menu content does not support it); the configurable actions with their
+confirmation dialogs remain the discoverable path. VoiceOver users receive an
+accessibility hint on the buttons, and the execution emits warning sensory
+feedback. The Action Bar settings screen shows the same hint at the configured
+mark-all-read options. (Added 28 December 2026, issue #251.)
 
 
 The post-widget-configuration D9-A follow-up additionally imports Flutter's

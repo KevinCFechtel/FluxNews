@@ -2,19 +2,30 @@ package de.circledev.fluxnews.nativeapp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidActionBarPreferencesTest {
     @Test
-    fun markAllReadLongPressPrefersReadAndNextOnlyWhenNextScopeExists() {
+    fun longPressWorkflowCoversBothMarkAllReadActions() {
         assertEquals(
             AndroidMarkReadWorkflow.ReadAndNext,
-            AndroidArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope = true),
+            AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.MarkAllRead, hasNextScope = true),
         )
         assertEquals(
             AndroidMarkReadWorkflow.Read,
-            AndroidArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope = false),
+            AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.MarkAllRead, hasNextScope = false),
+        )
+        assertEquals(
+            AndroidMarkReadWorkflow.ReadAndNext,
+            AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.MarkAllReadAndNext, hasNextScope = true),
+        )
+        assertNull(
+            AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.MarkAllReadAndNext, hasNextScope = false),
+        )
+        assertNull(
+            AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.Search, hasNextScope = true),
         )
     }
 

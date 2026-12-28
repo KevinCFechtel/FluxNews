@@ -267,7 +267,10 @@ Text(stringResource(R.string.settings_action_bar_explanation), color = MaterialT
                     TextButton(enabled = index < state.actions.lastIndex, onClick = { scope.launch { preferences.moveDown(action, state.actions) } }) { Text("↓") }
                     TextButton(onClick = { scope.launch { preferences.remove(action, state.actions) } }) { Text(stringResource(R.string.settings_remove)) }
                 }
-                if (action == AndroidActionBarAction.MarkAllRead) {
+                if (
+                    action == AndroidActionBarAction.MarkAllRead ||
+                    action == AndroidActionBarAction.MarkAllReadAndNext
+                ) {
                     // Discoverability for the long-press shortcut (issue #251): the gesture
                     // only exists on directly presented action slots, not in the More overflow.
                     Text(

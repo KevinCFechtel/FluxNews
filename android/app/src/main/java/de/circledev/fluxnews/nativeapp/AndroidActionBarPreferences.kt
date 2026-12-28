@@ -79,13 +79,23 @@ internal object AndroidArticleListActionPolicy {
     }
 
     /**
-     * Long-press on Mark All as Read executes the workflow immediately without the
-     * confirmation dialog: ReadAndNext when a next scope exists, plain Read otherwise.
-     * The long press is an additional shortcut on direct action slots; the configurable
-     * MarkAllReadAndNext action remains the discoverable path.
+     * Long-press on the mark-all-read actions executes the workflow immediately without
+     * the confirmation dialog. MarkAllRead becomes ReadAndNext when a next scope exists
+     * and plain Read otherwise; MarkAllReadAndNext is ReadAndNext and unavailable without
+     * a next scope. Any other action returns null. The long press is an additional
+     * shortcut on direct action slots; the configurable actions with their confirmation
+     * dialog remain the discoverable path.
      */
-    fun markAllReadLongPressWorkflow(hasNextScope: Boolean): AndroidMarkReadWorkflow =
-        if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else AndroidMarkReadWorkflow.Read
+    fun longPressWorkflow(
+        action: AndroidActionBarAction,
+        hasNextScope: Boolean,
+    ): AndroidMarkReadWorkflow? = when (action) {
+        AndroidActionBarAction.MarkAllRead ->
+            if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else AndroidMarkReadWorkflow.Read
+        AndroidActionBarAction.MarkAllReadAndNext ->
+            if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else null
+        else -> null
+    }
 
     fun resolvedActions(
         configuredActions: List<AndroidActionBarAction>,

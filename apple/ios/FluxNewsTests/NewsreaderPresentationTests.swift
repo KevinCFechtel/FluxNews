@@ -507,14 +507,24 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
     }
 
-    func testMarkAllReadLongPressWorkflowPrefersNextScope() {
+    func testLongPressWorkflowCoversBothMarkAllReadActions() {
         XCTAssertEqual(
-            IOSArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope: true),
+            IOSArticleListActionPolicy.longPressWorkflow(for: .markAllRead, hasNextScope: true),
             .readAndNext
         )
         XCTAssertEqual(
-            IOSArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope: false),
+            IOSArticleListActionPolicy.longPressWorkflow(for: .markAllRead, hasNextScope: false),
             .read
+        )
+        XCTAssertEqual(
+            IOSArticleListActionPolicy.longPressWorkflow(for: .markAllReadAndNext, hasNextScope: true),
+            .readAndNext
+        )
+        XCTAssertNil(
+            IOSArticleListActionPolicy.longPressWorkflow(for: .markAllReadAndNext, hasNextScope: false)
+        )
+        XCTAssertNil(
+            IOSArticleListActionPolicy.longPressWorkflow(for: .search, hasNextScope: true)
         )
     }
 

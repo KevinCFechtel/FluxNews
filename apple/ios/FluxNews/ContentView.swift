@@ -1115,7 +1115,7 @@ struct ContentView: View {
             Button { presentMarkReadConfirmation(.read) } label: {
                 articleListActionIcon(action.symbolName, layout: labelLayout)
             }
-            .onLongPressGesture { performMarkAllReadLongPress() }
+            .onLongPressGesture { performActionLongPress(.markAllRead) }
             .accessibilityLabel(action.settingsTitle)
             .accessibilityHint(String(localized: "Long press to mark all as read without confirmation"))
             .accessibilityIdentifier("articleList.markAllRead")
@@ -1124,7 +1124,9 @@ struct ContentView: View {
             Button { presentMarkReadConfirmation(.readAndNext) } label: {
                 articleListActionIcon(action.symbolName, layout: labelLayout)
             }
+            .onLongPressGesture { performActionLongPress(.markAllReadAndNext) }
             .accessibilityLabel(action.settingsTitle)
+            .accessibilityHint(String(localized: "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."))
             .accessibilityIdentifier("articleList.markAllReadAndNext")
 
         case .listeningList:
@@ -1988,11 +1990,13 @@ struct ContentView: View {
         }
     }
 
-    private func performMarkAllReadLongPress() {
+    private func performActionLongPress(_ action: IOSBottomAction) {
+        guard let workflow = IOSArticleListActionPolicy.longPressWorkflow(
+            for: action,
+            hasNextScope: nextScope != nil
+        ) else { return }
         markReadLongPressFeedbackTrigger &+= 1
-        performMarkReadWorkflow(
-            IOSArticleListActionPolicy.markAllReadLongPressWorkflow(hasNextScope: nextScope != nil)
-        )
+        performMarkReadWorkflow(workflow)
     }
 }
 
