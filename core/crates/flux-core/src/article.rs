@@ -4,7 +4,7 @@ use html5ever::{parse_document, tendril::TendrilSink};
 
 use crate::html_dom::{Dom, Handle, NodeData};
 
-pub const PROCESSING_VERSION: i64 = 1;
+pub const PROCESSING_VERSION: i64 = 2;
 pub const PREVIEW_LIMIT: usize = 1000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -81,19 +81,13 @@ pub fn process(
 }
 fn append_text(out: &mut String, node: &Handle) {
     match &node.data {
-        NodeData::Element { name, attrs, .. } => {
+        NodeData::Element { name, .. } => {
             let tag = name.local.as_ref();
             if IGNORED.contains(&tag) {
                 return;
             }
             if tag == "br" {
                 out.push('\n');
-            } else if tag == "img"
-                && let Some(alt) = attr(attrs, "alt")
-            {
-                out.push(' ');
-                out.push_str(&alt);
-                out.push(' ');
             }
             if BLOCKS.contains(&tag) {
                 out.push('\n');
@@ -229,7 +223,17 @@ mod tests {
             "https://x.test/post",
             &[],
         );
-        assert_eq!(result.preview, "A & B\nC\nAlt");
+        assert_eq!(result.preview, "A & B\nC");
+        assert_eq!(result.image_url.as_deref(), Some("https://x.test/a.jpg"));
+    }
+    #[test]
+    fn image_alt_text_is_excluded_from_preview() {
+        let result = process(
+            "<p>Before <img src=\"/a.jpg\" alt=\"Beschreibung\"> after</p>",
+            "https://x.test/post",
+            &[],
+        );
+        assert_eq!(result.preview, "Before after");
         assert_eq!(result.image_url.as_deref(), Some("https://x.test/a.jpg"));
     }
     #[test]
