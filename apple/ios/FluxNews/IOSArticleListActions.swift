@@ -68,6 +68,11 @@ struct IOSArticleListResolvedActions: Equatable {
     let overflow: [IOSBottomAction]
 }
 
+enum IOSMarkReadWorkflow: Equatable {
+    case read
+    case readAndNext
+}
+
 enum IOSArticleListActionPolicy {
     static func normalizedConfiguredActions(from persistedIDs: [String]?) -> [IOSBottomAction] {
         guard let persistedIDs else {
@@ -81,6 +86,23 @@ enum IOSArticleListActionPolicy {
                   seen.insert(action).inserted
             else { return nil }
             return action
+        }
+    }
+
+    /// Long-press on the mark-all-read actions executes the workflow immediately without
+    /// the confirmation dialog. markAllRead becomes readAndNext when a next scope exists
+    /// and plain read otherwise; markAllReadAndNext is readAndNext and unavailable without
+    /// a next scope. Any other action returns nil. The long press is an additional shortcut
+    /// on direct action slots; the configurable actions with their confirmation dialog
+    /// remain the discoverable path.
+    static func longPressWorkflow(for action: IOSBottomAction, hasNextScope: Bool) -> IOSMarkReadWorkflow? {
+        switch action {
+        case .markAllRead:
+            return hasNextScope ? .readAndNext : .read
+        case .markAllReadAndNext:
+            return hasNextScope ? .readAndNext : nil
+        default:
+            return nil
         }
     }
 

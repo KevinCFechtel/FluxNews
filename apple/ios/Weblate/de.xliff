@@ -991,6 +991,14 @@
         <source>Mark All as Read and Continue</source>
         <target state="translated">Alle als gelesen markieren und fortfahren</target>
       </trans-unit>
+      <trans-unit id="Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only." xml:space="preserve">
+        <source>Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.</source>
+        <target state="translated">Gedrückt halten in der Artikelliste markiert alle als gelesen – ohne Bestätigungsdialog – und wechselt, falls vorhanden, zum nächsten Feed oder zur nächsten Kategorie. Nur für direkt angezeigte Aktionen.</target>
+      </trans-unit>
+      <trans-unit id="Long press to mark all as read without confirmation" xml:space="preserve">
+        <source>Long press to mark all as read without confirmation</source>
+        <target state="translated">Gedrückt halten, um alle als gelesen zu markieren – ohne Bestätigung</target>
+      </trans-unit>
       <trans-unit id="Mark as Read" xml:space="preserve">
         <source>Mark as Read</source>
         <target state="translated">Als gelesen markieren</target>

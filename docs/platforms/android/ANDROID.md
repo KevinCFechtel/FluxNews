@@ -744,6 +744,30 @@ presentation state") is superseded for current behavior:
 - every selection change persists the new filter/sort values;
 - focused JVM tests cover the stored-value mapping and the initial-control resolution policy.
 
+### Mark-all-read long-press addendum — 28 December 2026
+
+Issue #251 requested the Flutter FAB long-press behavior. Current contract
+addition on top of the shared mobile semantics:
+
+- a long press on the directly presented `Mark All as Read` or
+  `Mark All as Read & Next` action executes the mark-read workflow immediately
+  without the destructive confirmation dialog: on `Mark All as Read` as
+  `Mark All as Read & Next` when a next scope exists and plain `Mark All as Read`
+  otherwise (All News/Starred never invent a next target); on
+  `Mark All as Read & Next` always as that workflow;
+- the gesture uses `combinedClickable` plus `LongPress` haptic feedback on
+  direct action slots only; overflow `DropdownMenu` items cannot offer it;
+- TalkBack receives the same function as a custom accessibility action labeled
+  with the existing Mark All as Read / Mark All as Read and Continue strings;
+- the configurable `MarkAllReadAndNext` action and its confirmation dialog
+  remain unchanged as the discoverable path;
+- the Action Bar settings screen shows the long-press hint at the configured
+  `Mark All as Read` and `Mark All as Read & Next` options (new
+  `settings_action_mark_all_long_press_hint` source string);
+- the E4-C milestone wording "Mark All actions use an explicit destructive
+  confirmation" remains true for tap activation; the long-press shortcut is the
+  deliberate exception.
+
 ### E4-B — Productive article actions, mutations and swipe interaction
 
 Status: **COMPLETE**

@@ -10307,6 +10307,88 @@
         }
       }
     },
+    "Long press to mark all as read without confirmation": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedrückt halten, um alle als gelesen zu markieren – ohne Bestätigung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press to mark all as read without confirmation"
+          }
+        }
+      }
+    },
+    "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedrückt halten in der Artikelliste markiert alle als gelesen – ohne Bestätigungsdialog – und wechselt, falls vorhanden, zum nächsten Feed oder zur nächsten Kategorie. Nur für direkt angezeigte Aktionen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."
+          }
+        }
+      }
+    },
     "Mark as Read": {
       "extractionState": "manual",
       "localizations": {

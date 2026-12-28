@@ -37,11 +37,6 @@ private struct IOSArticleMediaChoice: Identifiable {
     var id: String { "\(source)-\(article.id)" }
 }
 
-private enum IOSMarkReadWorkflow: Equatable {
-    case read
-    case readAndNext
-}
-
 struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -75,6 +70,7 @@ struct ContentView: View {
     @State private var actionError: String?
     @State private var markReadConfirmationPresented = false
     @State private var markReadWorkflow: IOSMarkReadWorkflow = .read
+    @State private var markReadLongPressFeedbackTrigger: UInt64 = 0
     @State private var syncPresentation: IOSSyncButtonPresentation.State = .idle
     @State private var syncPresentationGeneration: UInt64 = 0
     @State private var saveToServiceFeedbackTrigger: UInt64 = 0
@@ -251,8 +247,9 @@ struct ContentView: View {
             Button("OK", role: .cancel) { actionError = nil }
         } message: { Text(actionError ?? "") }
         .sensoryFeedback(.success, trigger: saveToServiceFeedbackTrigger)
+        .sensoryFeedback(.warning, trigger: markReadLongPressFeedbackTrigger)
         .confirmationDialog(markReadDialogTitle, isPresented: $markReadConfirmationPresented, titleVisibility: .visible) {
-            Button(markReadDialogTitle, role: .destructive) { performMarkReadWorkflow() }
+            Button(markReadDialogTitle, role: .destructive) { performMarkReadWorkflow(markReadWorkflow) }
         } message: { Text("Marks all unread articles in this scope as read.") }
         .onChange(of: adaptivePresentation) { _, presentation in
             normalizeAdaptiveShell(for: presentation)
@@ -1118,14 +1115,18 @@ struct ContentView: View {
             Button { presentMarkReadConfirmation(.read) } label: {
                 articleListActionIcon(action.symbolName, layout: labelLayout)
             }
+            .onLongPressGesture { performActionLongPress(.markAllRead) }
             .accessibilityLabel(action.settingsTitle)
+            .accessibilityHint(String(localized: "Long press to mark all as read without confirmation"))
             .accessibilityIdentifier("articleList.markAllRead")
 
         case .markAllReadAndNext:
             Button { presentMarkReadConfirmation(.readAndNext) } label: {
                 articleListActionIcon(action.symbolName, layout: labelLayout)
             }
+            .onLongPressGesture { performActionLongPress(.markAllReadAndNext) }
             .accessibilityLabel(action.settingsTitle)
+            .accessibilityHint(String(localized: "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only."))
             .accessibilityIdentifier("articleList.markAllReadAndNext")
 
         case .listeningList:
@@ -1981,12 +1982,21 @@ struct ContentView: View {
         markReadConfirmationPresented = true
     }
 
-    private func performMarkReadWorkflow() {
-        let target = markReadWorkflow == .readAndNext ? nextScope : nil
+    private func performMarkReadWorkflow(_ workflow: IOSMarkReadWorkflow) {
+        let target = workflow == .readAndNext ? nextScope : nil
         newsreaderStore.markCurrentScopeAsRead { succeeded in
             guard succeeded, let target else { return }
             newsreaderStore.select(target)
         }
+    }
+
+    private func performActionLongPress(_ action: IOSBottomAction) {
+        guard let workflow = IOSArticleListActionPolicy.longPressWorkflow(
+            for: action,
+            hasNextScope: nextScope != nil
+        ) else { return }
+        markReadLongPressFeedbackTrigger &+= 1
+        performMarkReadWorkflow(workflow)
     }
 }
 

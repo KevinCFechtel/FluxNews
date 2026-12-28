@@ -78,6 +78,25 @@ internal object AndroidArticleListActionPolicy {
             hasNextScope && (scope is AndroidNewsScope.Category || scope is AndroidNewsScope.Feed)
     }
 
+    /**
+     * Long-press on the mark-all-read actions executes the workflow immediately without
+     * the confirmation dialog. MarkAllRead becomes ReadAndNext when a next scope exists
+     * and plain Read otherwise; MarkAllReadAndNext is ReadAndNext and unavailable without
+     * a next scope. Any other action returns null. The long press is an additional
+     * shortcut on direct action slots; the configurable actions with their confirmation
+     * dialog remain the discoverable path.
+     */
+    fun longPressWorkflow(
+        action: AndroidActionBarAction,
+        hasNextScope: Boolean,
+    ): AndroidMarkReadWorkflow? = when (action) {
+        AndroidActionBarAction.MarkAllRead ->
+            if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else AndroidMarkReadWorkflow.Read
+        AndroidActionBarAction.MarkAllReadAndNext ->
+            if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else null
+        else -> null
+    }
+
     fun resolvedActions(
         configuredActions: List<AndroidActionBarAction>,
         directCapacity: Int,

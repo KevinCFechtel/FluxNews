@@ -110,6 +110,7 @@
     <string name="settings_always_shown">Always shown</string>
     <string name="settings_always_available">Always available</string>
     <string name="settings_action_explanation">Sync stays fixed at the beginning and More stays available as the fallback. The order of selected actions sets their display priority.</string>
+    <string name="settings_action_mark_all_long_press_hint">Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.</string>
     <string name="settings_available_actions">Available Actions</string>
     <string name="settings_remove">Remove</string>
     <string name="settings_reset_default">Reset to Default</string>
