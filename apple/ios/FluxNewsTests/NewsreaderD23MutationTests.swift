@@ -1269,7 +1269,7 @@ final class NewsreaderD23MutationTests: XCTestCase {
     }
 
     @MainActor
-    func testTransientArticleFiltersAreNotPersistedAsSettings() {
+    func testArticleFiltersArePersistedAndRestoredAsSettings() {
         let suiteName = "FluxNews.SettingsTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1278,13 +1278,20 @@ final class NewsreaderD23MutationTests: XCTestCase {
         store.setUnreadOnly(false)
         store.setNewestFirst(true)
 
-        XCTAssertNil(defaults.object(forKey: "FluxNews.iOS.unreadOnly"))
-        XCTAssertNil(defaults.object(forKey: "FluxNews.iOS.newestFirst"))
+        XCTAssertEqual(defaults.object(forKey: "FluxNews.iOS.unreadOnly") as? Bool, false)
+        XCTAssertEqual(defaults.object(forKey: "FluxNews.iOS.newestFirst") as? Bool, true)
+
+        let restored = NewsreaderStore(defaults: defaults)
+        XCTAssertFalse(restored.unreadOnly)
+        XCTAssertTrue(restored.newestFirst)
     }
 
     @MainActor
-    func testFilterAndSortActionsUpdateOnlyTransientStoreState() {
-        let store = NewsreaderStore(defaults: UserDefaults())
+    func testFilterAndSortActionsUpdateStoreState() {
+        let suiteName = "FluxNews.SettingsTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = NewsreaderStore(defaults: defaults)
 
         store.setUnreadOnly(false)
         store.setNewestFirst(true)
@@ -1295,7 +1302,10 @@ final class NewsreaderD23MutationTests: XCTestCase {
 
     @MainActor
     func testScopeFilterAndSortChangesRequestScrollReset() {
-        let store = NewsreaderStore(defaults: UserDefaults())
+        let suiteName = "FluxNews.SettingsTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = NewsreaderStore(defaults: defaults)
         let initial = store.scrollResetRevision
 
         store.select(.starred)

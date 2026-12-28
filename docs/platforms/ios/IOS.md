@@ -1354,8 +1354,9 @@ Implementation contract:
   Bar priority, Debug Logging state, and custom HTTP headers;
 - synchronized articles, downloaded media, Listening List/playback progress,
   pending mutations, support logs, caches, server-version presentation
-  metadata, migration markers, transient list filters/sort, and per-instance
-  WidgetKit AppIntent state are excluded;
+  metadata, migration markers, list filter/sort controls (persisted platform-locally
+  since 28 December 2026 but not part of the versioned `IOSBackupSettingsV1` payload),
+  and per-instance WidgetKit AppIntent state are excluded;
 - restore parses and authenticates the backup before any mutation, requires the
   iOS platform/schema, validates the complete native settings payload, and does
   not call Miniflux account validation or `/v1/version`;

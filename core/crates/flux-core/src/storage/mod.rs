@@ -30,7 +30,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 
-const SCHEMA_VERSION: i64 = 23;
+const SCHEMA_VERSION: i64 = 24;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingSavedMediaReplication {
@@ -4548,6 +4548,39 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
         tx.execute_batch("ALTER TABLE articles ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tags_json) AND json_type(tags_json)='array'); PRAGMA user_version=23;").map_err(sql_error)?;
         tx.commit().map_err(sql_error)?;
     }
+    if current < 24 {
+        let tx = connection.transaction().map_err(sql_error)?;
+        // Processing v2 no longer includes image alt text in the article preview.
+        // Only the preview text is rebuilt: image extraction is unchanged and
+        // enclosure-derived image_url values must not be lost by reprocessing.
+        let rows = {
+            let mut statement = tx.prepare("SELECT id,url,raw_html_content FROM articles WHERE content_processing_version < ?1").map_err(sql_error)?;
+            statement
+                .query_map([crate::article::PROCESSING_VERSION], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(sql_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_error)?
+        };
+        tracing::info!(target: "storage", "article preview reprocessing started");
+        for (id, url, html) in &rows {
+            let processed = crate::article::process(html, url, &[]);
+            tx.execute(
+                "UPDATE articles SET preview=?1,content_processing_version=?2 WHERE id=?3",
+                params![processed.preview, crate::article::PROCESSING_VERSION, id],
+            )
+            .map_err(sql_error)?;
+        }
+        tx.pragma_update(None, "user_version", 24)
+            .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)?;
+        tracing::info!(target: "storage", "article preview reprocessing completed processed={}", rows.len());
+    }
     Ok(())
 }
 
@@ -7547,7 +7580,7 @@ mod tests {
         drop(store);
 
         let migrated = Store::open(&data, &cache, &media).unwrap();
-        assert_eq!(migrated.schema_version().unwrap(), 23);
+        assert_eq!(migrated.schema_version().unwrap(), 24);
         assert_eq!(migrated.article_summary(100).unwrap().unwrap(), before);
         assert_eq!(migrated.pending_mutations().unwrap().len(), 1);
         let connection = migrated.connection.lock().unwrap();

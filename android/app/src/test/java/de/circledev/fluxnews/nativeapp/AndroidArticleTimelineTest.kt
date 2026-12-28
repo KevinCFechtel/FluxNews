@@ -253,7 +253,7 @@ class AndroidArticleTimelineTest {
     }
 
     @Test
-    fun semanticSelectionTransitionsPreserveTransientFilterAndSortAcrossScopeChanges() {
+    fun semanticSelectionTransitionsPreserveFilterAndSortAcrossScopeChanges() {
         val original = AndroidArticleTimelineSelection(
             scope = AndroidNewsScope.All,
             readFilter = AndroidArticleReadFilter.All,

@@ -312,7 +312,7 @@ MOBILE_PRODUCT_SEMANTICS.md is the source of truth for behavior shared by iOS/iP
 Android must preserve at least:
 
 - All News / Starred / Category / Feed scope semantics;
-- transient Unread/All and sort direction;
+- persistent Unread/All and sort direction, restored after an app restart;
 - Compact / Visual / Visual Compact article presentation semantics;
 - Miniflux reading time projected from Core;
 - absolute/relative publication-time preference;
@@ -727,6 +727,22 @@ Implemented on 3 October 2026:
 - unavailable actions are filtered only at presentation-resolution time and never rewrite the persisted semantic configuration;
 - focused JVM tests cover transient selection transitions, action availability, direct-slot priority, overflow completeness and contextual filtering;
 - the E3 Timeline store, renderer, paging architecture and Core/UniFFI surface remain unchanged.
+
+### List-control persistence addendum — 28 December 2026
+
+The shared mobile contract changed: Unread/All and sort direction are no longer transient.
+The E3 and E4-A milestone wording above ("transient", "not persisted Settings", "non-persistent
+presentation state") is superseded for current behavior:
+
+- read filter and sort order persist platform-locally (DataStore keys `timeline-read-filter`
+  and `timeline-sort-order`) and are restored after an app restart;
+- the persisted controls apply globally across scopes; scope selection still follows the
+  startup-scope preference and remains session-transient;
+- a retained in-session selection wins over the persisted values; on a fresh session the
+  persisted values replace the default Unread/Oldest starting values unless the user already
+  changed filter/sort before the asynchronous preference load completed;
+- every selection change persists the new filter/sort values;
+- focused JVM tests cover the stored-value mapping and the initial-control resolution policy.
 
 ### E4-B — Productive article actions, mutations and swipe interaction
 
