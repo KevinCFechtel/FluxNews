@@ -47,13 +47,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -429,7 +432,8 @@ internal fun AndroidArticleSwipeContainer(
     mediaActionsEnabled: Boolean = false,
     mediaState: AndroidArticleMediaActionState? = null,
     rowWidth: Dp,
-    onOpen: () -> Unit = {},
+    onOpen: (AndroidArticleOpenTapTarget) -> Unit = {},
+    previewBounds: AndroidArticlePreviewBoundsState? = null,
     onSwipeAction: (AndroidArticleSwipeAction) -> Unit,
     onContextAction: (AndroidArticleContextAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -440,6 +444,8 @@ internal fun AndroidArticleSwipeContainer(
     val scope = rememberCoroutineScope()
     val currentOnSwipeAction by rememberUpdatedState(onSwipeAction)
     val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentPreviewBounds by rememberUpdatedState(previewBounds)
+    var contentBoundsInRoot by remember(article.id) { mutableStateOf(Rect.Zero) }
     val leading = remember(configuration, article, hasAudio, mediaActionsEnabled) {
         AndroidArticleActionPolicy.resolveSwipeSide(
             configuration = configuration,
@@ -520,6 +526,11 @@ internal fun AndroidArticleSwipeContainer(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetPx.roundToInt(), 0) }
+                // Reported after the offset modifier so the bounds include the swipe
+                // displacement; read only inside the tap callback, never in composition.
+                .onGloballyPositioned { coordinates ->
+                    contentBoundsInRoot = coordinates.boundsInRoot()
+                }
                 .background(MaterialTheme.colorScheme.background)
                 .pointerInput(article.id, rowWidthPx) {
                     detectHorizontalDragGestures(
@@ -602,7 +613,18 @@ internal fun AndroidArticleSwipeContainer(
                 }
                 .pointerInput(article.id) {
                     detectTapGestures(
-                        onTap = { currentOnOpen() },
+                        onTap = { offset ->
+                            val bounds = currentPreviewBounds
+                            val target = if (bounds == null) {
+                                AndroidArticleOpenTapTarget.Other
+                            } else {
+                                AndroidArticleOpenTapPolicy.classify(
+                                    tapPositionInRoot = contentBoundsInRoot.topLeft + offset,
+                                    previewRects = bounds.rects,
+                                )
+                            }
+                            currentOnOpen(target)
+                        },
                         onLongPress = { contextExpanded = true },
                     )
                 }

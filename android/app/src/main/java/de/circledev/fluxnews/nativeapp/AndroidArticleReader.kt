@@ -191,18 +191,40 @@ internal sealed interface AndroidNormalOpenDestination {
     data class Web(val url: String) : AndroidNormalOpenDestination
 }
 
+/** Where inside an article row a normal open tap landed. [Other] covers the headline,
+ * imagery, metadata and every non-preview area, plus tap sources without row geometry
+ * (widgets). Mirrors the shared Apple `ArticleOpenTapTarget` semantics. */
+internal enum class AndroidArticleOpenTapTarget { PreviewText, Other }
+
 internal object AndroidArticleOpenPolicy {
     fun destination(
         preference: AndroidArticleOpenPreference,
         openInMiniflux: Boolean,
         originalUrl: String,
         minifluxUrl: String,
+        tapTarget: AndroidArticleOpenTapTarget = AndroidArticleOpenTapTarget.Other,
     ): AndroidNormalOpenDestination = when (preference) {
         AndroidArticleOpenPreference.Reader -> AndroidNormalOpenDestination.Reader
         AndroidArticleOpenPreference.OriginalLink -> AndroidNormalOpenDestination.Web(
             if (openInMiniflux) minifluxUrl else originalUrl,
         )
+        AndroidArticleOpenPreference.PreviewReader ->
+            if (tapTarget == AndroidArticleOpenTapTarget.PreviewText) {
+                AndroidNormalOpenDestination.Reader
+            } else {
+                AndroidNormalOpenDestination.Web(
+                    if (openInMiniflux) minifluxUrl else originalUrl,
+                )
+            }
     }
+
+    /** True when the preference routes to the Reader without any Core lookup. */
+    fun opensReaderDirectly(
+        preference: AndroidArticleOpenPreference,
+        tapTarget: AndroidArticleOpenTapTarget,
+    ): Boolean = preference == AndroidArticleOpenPreference.Reader ||
+        (preference == AndroidArticleOpenPreference.PreviewReader &&
+            tapTarget == AndroidArticleOpenTapTarget.PreviewText)
 }
 
 internal class AndroidArticleOpenResolver(
@@ -211,8 +233,9 @@ internal class AndroidArticleOpenResolver(
     suspend fun resolve(
         article: ArticleSummary,
         preference: AndroidArticleOpenPreference,
+        tapTarget: AndroidArticleOpenTapTarget = AndroidArticleOpenTapTarget.Other,
     ): AndroidNormalOpenDestination? {
-        if (preference == AndroidArticleOpenPreference.Reader) {
+        if (AndroidArticleOpenPolicy.opensReaderDirectly(preference, tapTarget)) {
             return AndroidNormalOpenDestination.Reader
         }
         val generation = coreRuntime.activeSessionGeneration() ?: return null
@@ -226,6 +249,7 @@ internal class AndroidArticleOpenResolver(
                     openInMiniflux = openInMiniflux,
                     originalUrl = article.url,
                     minifluxUrl = core.minifluxEntryUrl(articleId = article.id),
+                    tapTarget = tapTarget,
                 )
             }
         }.getOrNull()

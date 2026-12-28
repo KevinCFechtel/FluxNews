@@ -19775,6 +19775,88 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Browser + Reader": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser + Reader"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Browser + Reader"
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Browser + Reader"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Browser + Reader"
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Browser + Reader"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Browser + Reader"
+          }
+        }
+      }
+    },
+    "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei „Browser + Reader“ öffnet ein Tippen auf den Vorschautext den Artikel im Reader. Ein Tippen auf eine andere Stelle der Zeile – einschließlich der Überschrift – öffnet den Artikel im Browser."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser."
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

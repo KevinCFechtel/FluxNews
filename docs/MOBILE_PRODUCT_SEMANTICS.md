@@ -100,7 +100,13 @@ On native iOS/iPadOS, standard Visual portrait additionally uses the accepted fu
 
 Link/Reader choice and feed-specific detail-rendering preferences are shared product semantics. The native platform chooses the appropriate browser presentation.
 
-Supported article actions should preserve current Core/native semantics where available, including open original, explicit Reader, comments, open in Miniflux, copy link, native share, and configured Miniflux third-party-service actions.
+The global Open Article preference offers three shared routings:
+
+- **Original link** — every normal row tap opens the web presentation, honoring the feed-specific `openInMiniflux` preference where the platform supports it.
+- **Reader** — every normal row tap opens the Reader.
+- **Browser + Reader** (split routing, added 28 December 2026) — only a tap on the article preview text opens the Reader; taps anywhere else on the row (headline, image, metadata, publication row) follow the Original link routing including `openInMiniflux`. Tap sources without row geometry (widgets, keyboard or screen-reader activation) resolve to the non-preview behavior. The option is opt-in; the previous two routings are unchanged when it is not selected.
+
+Supported article actions should preserve current Core/native semantics where available, including open original, explicit Reader, comments, open in Miniflux, copy link, native share, and configured Miniflux third-party-service actions. Explicit Original/Reader/Miniflux actions, swipe actions and context menus remain independent of the global preference in all three routings.
 
 Do not copy an Apple browser implementation to Android or vice versa; preserve the routing behavior and use the native platform facility.
 

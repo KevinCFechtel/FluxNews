@@ -1457,8 +1457,8 @@ struct ContentView: View {
         performWidgetAction(action)
     }
 
-    private func openArticle(_ article: ArticleSummary) {
-        switch ArticleOpenRouting.action(clickOnNews: newsreaderStore.clickOnNews, openInMiniflux: false) {
+    private func openArticle(_ article: ArticleSummary, tapTarget: ArticleOpenTapTarget = .other) {
+        switch ArticleOpenRouting.action(clickOnNews: newsreaderStore.clickOnNews, openInMiniflux: false, tapTarget: tapTarget) {
         case .detail:
             openReader(article)
             return
@@ -1485,8 +1485,8 @@ struct ContentView: View {
         }
     }
 
-    private func openSearchArticle(_ article: ArticleSummary) {
-        switch ArticleOpenRouting.action(clickOnNews: newsreaderStore.clickOnNews, openInMiniflux: false) {
+    private func openSearchArticle(_ article: ArticleSummary, tapTarget: ArticleOpenTapTarget = .other) {
+        switch ArticleOpenRouting.action(clickOnNews: newsreaderStore.clickOnNews, openInMiniflux: false, tapTarget: tapTarget) {
         case .detail: openSearchReader(article)
         case .original, .miniflux: openSearchOriginalArticle(article)
         }

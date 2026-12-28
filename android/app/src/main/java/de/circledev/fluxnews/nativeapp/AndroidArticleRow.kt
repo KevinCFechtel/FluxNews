@@ -45,11 +45,62 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import java.util.Date
 import uniffi.flux_uniffi.ArticleSummary
 import uniffi.flux_uniffi.FeedIconVariant
+
+/**
+ * Preview-text bounds (root coordinates) reported by the visible article row.
+ *
+ * Written from `onGloballyPositioned` callbacks and read only inside tap callbacks,
+ * never during composition, so per-frame position updates while scrolling do not
+ * trigger recomposition. Writes are guarded by value equality.
+ */
+internal class AndroidArticlePreviewBoundsState {
+    var rects: List<Rect> by mutableStateOf(emptyList())
+        private set
+
+    fun report(rects: List<Rect>) {
+        if (this.rects != rects) this.rects = rects
+    }
+}
+
+/** Classifies a normal-open tap against the row's reported preview-text bounds. */
+internal object AndroidArticleOpenTapPolicy {
+    /**
+     * Pure containment semantics (left/top inclusive, right/bottom exclusive — the same
+     * contract as Compose `Rect.contains`). Kept free of Compose types so JVM unit tests
+     * exercise the actual classification logic; [classify] delegates here.
+     */
+    fun containsPoint(left: Float, top: Float, right: Float, bottom: Float, x: Float, y: Float): Boolean =
+        x >= left && x < right && y >= top && y < bottom
+
+    fun classify(
+        tapPositionInRoot: Offset,
+        previewRects: List<Rect>,
+    ): AndroidArticleOpenTapTarget =
+        if (previewRects.any { rect ->
+                containsPoint(
+                    left = rect.left,
+                    top = rect.top,
+                    right = rect.right,
+                    bottom = rect.bottom,
+                    x = tapPositionInRoot.x,
+                    y = tapPositionInRoot.y,
+                )
+            }
+        ) {
+            AndroidArticleOpenTapTarget.PreviewText
+        } else {
+            AndroidArticleOpenTapTarget.Other
+        }
+}
 
 @Composable
 internal fun AndroidArticleTimelineRow(
@@ -62,6 +113,7 @@ internal fun AndroidArticleTimelineRow(
     feedIconVariant: FeedIconVariant,
     availableWidth: Dp,
     onRequestFeedIcon: suspend (Long, FeedIconVariant) -> Unit,
+    previewBounds: AndroidArticlePreviewBoundsState? = null,
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -94,7 +146,18 @@ internal fun AndroidArticleTimelineRow(
             )
         }
         val preview: @Composable () -> Unit = {
-            ArticlePreview(article = article, preferences = preferences)
+            val bounds = previewBounds
+            Box(
+                if (bounds != null) {
+                    Modifier.onGloballyPositioned { coordinates ->
+                        bounds.report(listOf(coordinates.boundsInRoot()))
+                    }
+                } else {
+                    Modifier
+                },
+            ) {
+                ArticlePreview(article = article, preferences = preferences)
+            }
         }
 
         when (layoutVariant) {
@@ -155,6 +218,7 @@ internal fun AndroidArticleTimelineRow(
                         hasAudio = hasAudio,
                         preferences = preferences,
                         publicationReferenceMillis = publicationReferenceMillis,
+                        previewBounds = previewBounds,
                     )
                 }
             }
@@ -176,6 +240,7 @@ private fun AndroidVisualCompactFlowBody(
     hasAudio: Boolean,
     preferences: AndroidArticlePreferenceState,
     publicationReferenceMillis: Long,
+    previewBounds: AndroidArticlePreviewBoundsState? = null,
 ) {
     val previewText = article.preview.trim()
     val previewStyle = MaterialTheme.typography.bodyMedium
@@ -183,6 +248,9 @@ private fun AndroidVisualCompactFlowBody(
         alpha = AndroidArticleStatusPresentationPolicy.supportingAlpha(article.isRead),
     )
     val textMeasurer = rememberTextMeasurer()
+    val boundsReporter = remember(article.id, previewBounds) {
+        previewBounds?.let { AndroidVisualCompactPreviewBoundsReporter(it) }
+    }
     val imageUrl = article.imageUrl ?: return
     val gap = 7.dp
     val imageGap = 12.dp
@@ -243,10 +311,18 @@ private fun AndroidVisualCompactFlowBody(
         }
         val sideText = lineBreak.sideText(previewText, maxPreviewLines)
         val continuationText = lineBreak.continuationText(previewText, maxPreviewLines)
+        boundsReporter?.syncTexts(sideText, continuationText)
         val sidePlaceable = if (sideText.isNotEmpty()) {
             subcompose("previewSide") {
                 Text(
                     text = sideText,
+                    modifier = if (boundsReporter != null) {
+                        Modifier.onGloballyPositioned { coordinates ->
+                            boundsReporter.reportSide(sideText, coordinates.boundsInRoot())
+                        }
+                    } else {
+                        Modifier
+                    },
                     style = previewStyle,
                     color = previewColor,
                     maxLines = lineBreak.sideLines,
@@ -266,6 +342,13 @@ private fun AndroidVisualCompactFlowBody(
             subcompose("previewContinuation") {
                 Text(
                     text = continuationText,
+                    modifier = if (boundsReporter != null) {
+                        Modifier.onGloballyPositioned { coordinates ->
+                            boundsReporter.reportContinuation(continuationText, coordinates.boundsInRoot())
+                        }
+                    } else {
+                        Modifier
+                    },
                     style = previewStyle,
                     color = previewColor,
                     maxLines = lineBreak.continuationLines(maxPreviewLines),
@@ -286,6 +369,52 @@ private fun AndroidVisualCompactFlowBody(
             continuationPlaceable?.placeRelative(0, continuationTop)
             imagePlaceable.placeRelative(width - imageWidth, 0)
         }
+    }
+}
+
+/**
+ * Combines the flow body's side and continuation preview bounds into one report.
+ *
+ * Plain (non-snapshot) bookkeeping: writes reach the shared [AndroidArticlePreviewBoundsState]
+ * only through its equality-guarded [AndroidArticlePreviewBoundsState.report], and nothing
+ * reads that state during composition, so per-frame updates while scrolling stay cheap.
+ * Rects whose text no longer matches the currently rendered text are dropped by
+ * [syncTexts], which runs inside the SubcomposeLayout measure block before placement.
+ */
+private class AndroidVisualCompactPreviewBoundsReporter(
+    private val target: AndroidArticlePreviewBoundsState,
+) {
+    private var sideText: String? = null
+    private var sideRect: Rect? = null
+    private var continuationText: String? = null
+    private var continuationRect: Rect? = null
+
+    fun reportSide(text: String, rect: Rect) {
+        sideText = text
+        sideRect = rect
+        flush()
+    }
+
+    fun reportContinuation(text: String, rect: Rect) {
+        continuationText = text
+        continuationRect = rect
+        flush()
+    }
+
+    fun syncTexts(currentSideText: String, currentContinuationText: String) {
+        if (sideText != currentSideText) {
+            sideText = null
+            sideRect = null
+        }
+        if (continuationText != currentContinuationText) {
+            continuationText = null
+            continuationRect = null
+        }
+        flush()
+    }
+
+    private fun flush() {
+        target.report(listOfNotNull(sideRect, continuationRect))
     }
 }
 

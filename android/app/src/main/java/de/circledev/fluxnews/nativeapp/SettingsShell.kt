@@ -207,6 +207,13 @@ private fun ArticleSettingsScreen(preferences: AndroidArticlePreferences, state:
             selected = state.openArticle,
             options = AndroidArticleOpenPreference.entries.map { it to prefLabel(it) },
         ) { option -> scope.launch { preferences.setOpenArticle(option) } }
+        if (state.openArticle == AndroidArticleOpenPreference.PreviewReader) {
+            Text(
+                stringResource(R.string.settings_open_article_split_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         SettingsPickerRow(
             title = stringResource(R.string.settings_presentation),
             selected = state.presentationMode,
@@ -535,6 +542,7 @@ internal fun SettingsSwitchRow(
 private fun prefLabel(value: AndroidArticleOpenPreference): String = when (value) {
     AndroidArticleOpenPreference.OriginalLink -> stringResource(R.string.pref_original_link)
     AndroidArticleOpenPreference.Reader -> stringResource(R.string.pref_reader)
+    AndroidArticleOpenPreference.PreviewReader -> stringResource(R.string.pref_preview_reader)
 }
 
 @Composable

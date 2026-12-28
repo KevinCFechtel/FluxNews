@@ -89,6 +89,7 @@
     <string name="timeline_no_additional_actions">Keine weiteren Aktionen</string>
     <string name="settings_back">Zurück</string>
     <string name="settings_open_article">Artikel öffnen</string>
+    <string name="settings_open_article_split_description">Bei „Browser + Reader“ öffnet ein Tippen auf den Vorschautext den Artikel im Reader. Ein Tippen auf eine andere Stelle der Zeile – einschließlich der Überschrift – öffnet den Artikel im Browser.</string>
     <string name="settings_presentation">Darstellung</string>
     <string name="settings_preview_lines">Vorschauzeilen</string>
     <string name="settings_swipe_actions">Wischaktionen</string>
@@ -352,6 +353,7 @@
     <string name="audit_listening">Listening List</string>
     <string name="pref_original_link">Originallink</string>
     <string name="pref_reader">Reader</string>
+    <string name="pref_preview_reader">Browser + Reader</string>
     <string name="pref_compact">Kompakt</string>
     <string name="pref_visual">Visuell</string>
     <string name="pref_visual_compact">Visuell kompakt</string>

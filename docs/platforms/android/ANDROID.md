@@ -847,6 +847,17 @@ Implemented on 3 October 2026:
 
 E4-D and the complete E4 feature surface are accepted. The canonical Android CI gate is green and the physical-device acceptance pass covered the productive Timeline/Scrollover behavior, Manual Sync, Search/Reader presentation and normal article interaction. The accepted E4 implementation was merged to `main` in PR #23 on 4 October 2026 (merge commit `ab72c9cc`). New UI or performance findings discovered after this point are normal follow-up work and do not reopen E4 unless they expose a concrete architectural or product-contract contradiction.
 
+### Split open routing addendum — 28 December 2026
+
+The shared mobile contract gained a third global Open Article routing, **Browser + Reader** (stored value `previewReader`), implemented per MOBILE_PRODUCT_SEMANTICS.md §5:
+
+- the preference remains a platform-local native preference (DataStore key `articles-open`); no Core/UniFFI change was required;
+- only a tap on the article preview text opens the Reader; taps anywhere else on the row (headline, image, metadata, publication row) follow the Original link routing including the feed-specific `openInMiniflux` preference;
+- tap targets are classified by hit-testing the tap position against the preview text bounds reported by the row (`AndroidArticlePreviewBoundsState` / `AndroidArticleOpenTapPolicy`); the swipe container's gesture dispatch itself is unchanged, so swipe, long-press and accessibility behavior are untouched;
+- Timeline and Search share the routing; tap sources without row geometry (widget taps) resolve to the non-preview behavior;
+- explicit Original/Reader/Miniflux actions, swipe actions and the long-press menu remain independent;
+- focused JVM tests cover the routing policy matrix and the tap-classification containment semantics.
+
 E4 completes interactive Newsreader behavior:
 
 - semantic swipe actions;

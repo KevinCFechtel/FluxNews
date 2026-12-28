@@ -47,7 +47,7 @@ final class IOSUIKitTimelineTopScrimView: UIView {
 final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDelegate, UITableViewDataSourcePrefetching {
     private enum Section: Hashable { case main }
 
-    var onArticleTap: ((ArticleSummary) -> Void)?
+    var onArticleTap: ((ArticleSummary, ArticleOpenTapTarget) -> Void)?
     var onArticleAction: ((ArticleSummary, IOSArticleContextAction) -> Void)?
     var onArticleMediaAction: ((ArticleSummary, IOSArticleMediaAction) -> Void)?
     var onSetRead: ((ArticleSummary, Bool) -> Void)?
@@ -71,6 +71,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
     private var mode: ArticlePresentationMode = .visual
     private var previewLines: ArticlePreviewLines = .standard
     private var showRelativePublicationTime = false
+    private var previewOpensReader = false
     private var iconVariant: FeedIconVariant = .normal
     private var feedIconRequestRevision: UInt64?
     private var scrollResetRevision: UInt64?
@@ -467,6 +468,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
         feedIconRequestRevision newFeedIconRequestRevision: UInt64,
         scrollResetRevision newScrollResetRevision: UInt64,
         markReadOnScrolloverEnabled newMarkReadOnScrolloverEnabled: Bool,
+        previewOpensReader newPreviewOpensReader: Bool = false,
         swipeConfiguration newSwipeConfiguration: IOSArticleSwipeConfiguration = .defaultConfiguration,
         audioActionStates newAudioActionStates: [Int64: IOSArticleAudioActionState] = [:],
         showsRefreshControl newShowsRefreshControl: Bool,
@@ -518,6 +520,12 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
         feedIconRequestRevision = newFeedIconRequestRevision
         scrollResetRevision = newScrollResetRevision
         markReadOnScrolloverEnabled = newMarkReadOnScrolloverEnabled
+        if previewOpensReader != newPreviewOpensReader {
+            previewOpensReader = newPreviewOpensReader
+            for cell in materializedVisibleArticleCells() {
+                cell.previewTapEnabled = previewOpensReader
+            }
+        }
         swipeConfiguration = newSwipeConfiguration
         audioActionStates = newAudioActionStates
         if !audioPresentationChangedIDs.isEmpty {
@@ -694,6 +702,12 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
             displayScale: view.traitCollection.displayScale,
             preparedLayoutMetrics: layoutMetrics
         )
+        cell.previewTapEnabled = previewOpensReader
+        cell.onPreviewTextTap = { [weak self, weak cell] in
+            guard let self, let cell, let articleID = cell.representedArticleID,
+                  let rendered = self.renderedItem(for: articleID) else { return }
+            self.onArticleTap?(rendered.article, .previewText)
+        }
         onRequestFeedIcon?(item.content.article.feedId, iconVariant, view.traitCollection.displayScale)
     }
 
@@ -793,7 +807,7 @@ final class IOSUIKitArticleTimelineController: UIViewController, UITableViewDele
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         defer { tableView.deselectRow(at: indexPath, animated: true) }
         guard let id = dataSource.itemIdentifier(for: indexPath), let item = renderedItem(for: id) else { return }
-        onArticleTap?(item.article)
+        onArticleTap?(item.article, .other)
     }
 
     func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {

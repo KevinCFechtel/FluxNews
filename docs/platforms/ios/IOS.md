@@ -1689,6 +1689,16 @@ Article taps already enter the main app's normal article-open path, which applie
 the article/feed routing policy including the existing per-feed **Open in
 Miniflux** setting. D9 must preserve that single routing authority.
 
+### Split open routing addendum — 28 December 2026
+
+The shared mobile contract gained a third global Open Article routing, **Browser + Reader** (`ClickOnNews.previewReader`, raw value `previewReader`), implemented per MOBILE_PRODUCT_SEMANTICS.md §5:
+
+- the preference remains platform-local (UserDefaults key `FluxNews.clickOnNews`); no Core/UniFFI change was required;
+- only a tap on the article preview text opens the Reader; taps anywhere else on the row follow the Original link routing (iOS global opening does not honor `openInMiniflux` today and continues not to);
+- the UIKit timeline cell intercepts preview-text taps with tap gesture recognizers on the preview labels that stay disabled unless the split routing is active, so stock row selection is untouched otherwise; Timeline and Search share the controller path;
+- tap sources without row geometry (widget taps, VoiceOver activation) resolve to the non-preview behavior; explicit Original/Reader actions and the context menu remain independent;
+- routing policy tests cover the previewReader matrix in `NewsreaderPresentationTests`.
+
 Implementation contract:
 
 - the original top-level `WidgetSnapshotV1` schema remains readable and keeps

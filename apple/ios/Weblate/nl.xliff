@@ -379,6 +379,9 @@
         <source>Buffering…</source>
         <target state="translated">Bufferen…</target>
       </trans-unit>
+      <trans-unit id="Browser + Reader" xml:space="preserve">
+        <source>Browser + Reader</source>
+      </trans-unit>
       <trans-unit id="Build" xml:space="preserve">
         <source>Build</source>
         <target state="needs-l10n">Build</target>
@@ -1981,6 +1984,9 @@
       <trans-unit id="Widgets" xml:space="preserve">
         <source>Widgets</source>
         <target state="needs-l10n">Widgets</target>
+      </trans-unit>
+      <trans-unit id="With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser." xml:space="preserve">
+        <source>With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.</source>
       </trans-unit>
       <trans-unit id="Working…" xml:space="preserve">
         <source>Working…</source>

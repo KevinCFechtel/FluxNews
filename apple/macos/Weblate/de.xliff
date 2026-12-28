@@ -63,6 +63,7 @@
       <trans-unit id="Blocklist Rules" xml:space="preserve"><source>Blocklist Rules</source><target state="translated">Sperrlistenregeln</target></trans-unit>
       <trans-unit id="bookmarked" xml:space="preserve"><source>bookmarked</source><target state="translated">markiert</target></trans-unit>
       <trans-unit id="Bookmarks" xml:space="preserve"><source>Bookmarks</source><target state="translated">Markiert</target></trans-unit>
+      <trans-unit id="Browser + Reader" xml:space="preserve"><source>Browser + Reader</source><target state="translated">Browser + Reader</target></trans-unit>
       <trans-unit id="BSD 3-Clause License" xml:space="preserve"><source>BSD 3-Clause License</source><target state="translated">BSD-3-Klausel-Lizenz</target></trans-unit>
       <trans-unit id="Build" xml:space="preserve"><source>Build</source><target state="translated">Build</target></trans-unit>
       <trans-unit id="Cancel" xml:space="preserve"><source>Cancel</source><target state="translated">Abbrechen</target></trans-unit>
@@ -351,6 +352,7 @@
       <trans-unit id="Value" xml:space="preserve"><source>Value</source><target state="translated">Wert</target></trans-unit>
       <trans-unit id="Version" xml:space="preserve"><source>Version</source><target state="translated">Version</target></trans-unit>
       <trans-unit id="When enabled, FluxNews may refresh news in the background and when you return to the app. Manual Sync remains available at all times." xml:space="preserve"><source>When enabled, FluxNews may refresh news in the background and when you return to the app. Manual Sync remains available at all times.</source><target state="translated">Wenn aktiviert, kann FluxNews Nachrichten im Hintergrund und bei der Rückkehr zur App aktualisieren. Die manuelle Synchronisierung bleibt jederzeit verfügbar.</target></trans-unit>
+      <trans-unit id="With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser." xml:space="preserve"><source>With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.</source><target state="translated">Bei „Browser + Reader“ öffnet ein Tippen auf den Vorschautext den Artikel im Reader. Ein Tippen auf eine andere Stelle der Zeile – einschließlich der Überschrift – öffnet den Artikel im Browser.</target></trans-unit>
     </body>
   </file>
 </xliff>

@@ -147,6 +147,25 @@ final class IOSUIKitArticleCell: UITableViewCell {
     /// Narrow decoded-scale test seam; there is no production renderer switch.
     var articleImageRasterScale: (CGFloat) -> CGFloat = { $0 }
     private(set) var representedArticleID: Int64?
+
+    /// Split open routing ("Browser + Reader"): while enabled, taps landing on the
+    /// preview text report through `onPreviewTextTap` instead of selecting the row.
+    /// The recognizers and label hit-testing stay disabled otherwise, so the stock
+    /// row behavior is completely untouched. When a recognizer recognizes a tap it
+    /// cancels the touch sequence (`cancelsTouchesInView`), which keeps the table
+    /// view from also selecting the row for the same tap.
+    var onPreviewTextTap: (() -> Void)?
+    var previewTapEnabled: Bool = false {
+        didSet {
+            previewTapRecognizer.isEnabled = previewTapEnabled
+            previewContinuationTapRecognizer.isEnabled = previewTapEnabled
+            previewLabel.isUserInteractionEnabled = previewTapEnabled
+            previewContinuationLabel.isUserInteractionEnabled = previewTapEnabled
+        }
+    }
+    private let previewTapRecognizer = UITapGestureRecognizer()
+    private let previewContinuationTapRecognizer = UITapGestureRecognizer()
+
     private(set) var layoutVariantRevision: UInt64 = 0
     private(set) var measurementSolveCount = 0
 
@@ -356,6 +375,18 @@ final class IOSUIKitArticleCell: UITableViewCell {
         textContainer.addSubview(landscapeReadingTimeContainer)
         textContainer.addSubview(previewContinuationLabel)
         previewContinuationLabel.isHidden = true
+        // Split open routing: preview-text taps are only intercepted while the
+        // "Browser + Reader" preference is active. Disabled recognizers and
+        // non-hit-testable labels never consume touches, so row selection is
+        // unchanged otherwise.
+        for (label, recognizer) in [
+            (previewLabel, previewTapRecognizer),
+            (previewContinuationLabel, previewContinuationTapRecognizer),
+        ] {
+            recognizer.isEnabled = false
+            recognizer.addTarget(self, action: #selector(handlePreviewTextTap))
+            label.addGestureRecognizer(recognizer)
+        }
         // A permanent inline group using only the space after publication.
         tagsView.translatesAutoresizingMaskIntoConstraints = false
         textContainer.addSubview(tagsView)
@@ -667,12 +698,19 @@ final class IOSUIKitArticleCell: UITableViewCell {
         invalidateImageBinding()
         representedImageRequest = nil
         representedArticleID = nil
+        onPreviewTextTap = nil
+        previewTapEnabled = false
         preparedLayoutMetrics = nil
         tagsView.configure(nil)
         currentTopicsAccessibilityLabel = nil
         previewContinuationLabel.text = nil
         previewContinuationLabel.isHidden = true
         clearArticleImagePresentation()
+    }
+
+    @objc private func handlePreviewTextTap() {
+        guard previewTapEnabled else { return }
+        onPreviewTextTap?()
     }
 
     func configure(

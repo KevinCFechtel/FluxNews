@@ -97,6 +97,7 @@
     <string name="timeline_no_additional_actions">No additional actions</string>
     <string name="settings_back">Back</string>
     <string name="settings_open_article">Open article</string>
+    <string name="settings_open_article_split_description">With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.</string>
     <string name="settings_presentation">Presentation</string>
     <string name="settings_preview_lines">Preview lines</string>
     <string name="settings_swipe_actions">Swipe actions</string>
@@ -416,6 +417,7 @@
     <string name="audit_listening">Listening</string>
     <string name="pref_original_link">Original link</string>
     <string name="pref_reader">Reader</string>
+    <string name="pref_preview_reader">Browser + Reader</string>
     <string name="pref_compact">Compact</string>
     <string name="pref_visual">Visual</string>
     <string name="pref_visual_compact">Visual Compact</string>

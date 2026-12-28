@@ -1999,10 +1999,10 @@ final class BrowserStore: ObservableObject {
         setHideEmptyNavigationEntries(false)
         setRemoveArticlesWhenMarkedRead(false)
     }
-    func open(_ article: ArticleSummary) {
+    func open(_ article: ArticleSummary, tapTarget: ArticleOpenTapTarget = .other) {
         setRead(article, true)
         guard let core else {
-            routeOpen(article, prefersMiniflux: false)
+            routeOpen(article, prefersMiniflux: false, tapTarget: tapTarget)
             return
         }
         let coordinator = coreSessionExecutionCoordinator
@@ -2014,15 +2014,15 @@ final class BrowserStore: ObservableObject {
             guard let self, self.core === core else { return }
             switch result {
             case let .success(prefersMiniflux):
-                self.routeOpen(article, prefersMiniflux: prefersMiniflux)
+                self.routeOpen(article, prefersMiniflux: prefersMiniflux, tapTarget: tapTarget)
             case .failure:
-                self.routeOpen(article, prefersMiniflux: false)
+                self.routeOpen(article, prefersMiniflux: false, tapTarget: tapTarget)
             }
         }
     }
 
-    private func routeOpen(_ article: ArticleSummary, prefersMiniflux: Bool) {
-        switch ArticleOpenRouting.action(clickOnNews: clickOnNews, openInMiniflux: prefersMiniflux) {
+    private func routeOpen(_ article: ArticleSummary, prefersMiniflux: Bool, tapTarget: ArticleOpenTapTarget) {
+        switch ArticleOpenRouting.action(clickOnNews: clickOnNews, openInMiniflux: prefersMiniflux, tapTarget: tapTarget) {
         case .detail: openDetail(article)
         case .original: openOriginal(article)
         case .miniflux: openInMiniflux(article)

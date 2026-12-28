@@ -383,6 +383,10 @@
         <source>Buffering…</source>
         <target state="translated">Wird gepuffert …</target>
       </trans-unit>
+      <trans-unit id="Browser + Reader" xml:space="preserve">
+        <source>Browser + Reader</source>
+        <target state="translated">Browser + Reader</target>
+      </trans-unit>
       <trans-unit id="Build" xml:space="preserve">
         <source>Build</source>
         <target state="translated">Build</target>
@@ -2005,6 +2009,10 @@
       <trans-unit id="Widgets" xml:space="preserve">
         <source>Widgets</source>
         <target state="translated">Widgets</target>
+      </trans-unit>
+      <trans-unit id="With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser." xml:space="preserve">
+        <source>With Browser + Reader, tapping the preview text opens the article in the Reader. Tapping anywhere else on the row, including the headline, opens the article in the browser.</source>
+        <target state="translated">Bei „Browser + Reader“ öffnet ein Tippen auf den Vorschautext den Artikel im Reader. Ein Tippen auf eine andere Stelle der Zeile – einschließlich der Überschrift – öffnet den Artikel im Browser.</target>
       </trans-unit>
       <trans-unit id="Working…" xml:space="preserve">
         <source>Working…</source>

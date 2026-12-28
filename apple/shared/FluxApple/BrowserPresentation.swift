@@ -1,12 +1,27 @@
 import Foundation
 
-enum ClickOnNews: String, CaseIterable { case openLink, openDetailView }
+enum ClickOnNews: String, CaseIterable { case openLink, openDetailView, previewReader }
 enum NormalOpenAction: Equatable { case original, miniflux, detail }
 
+/// Where inside an article row a normal open gesture landed. `.other` covers the
+/// headline, imagery, metadata and every non-preview area, plus gesture sources
+/// without row geometry (widgets, keyboard/VoiceOver activation).
+enum ArticleOpenTapTarget: Equatable { case previewText, other }
+
 enum ArticleOpenRouting {
-    static func action(clickOnNews: ClickOnNews, openInMiniflux: Bool) -> NormalOpenAction {
-        if clickOnNews == .openDetailView { return .detail }
-        return openInMiniflux ? .miniflux : .original
+    static func action(clickOnNews: ClickOnNews, openInMiniflux: Bool, tapTarget: ArticleOpenTapTarget = .other) -> NormalOpenAction {
+        switch clickOnNews {
+        case .openDetailView:
+            return .detail
+        case .openLink:
+            return openInMiniflux ? .miniflux : .original
+        case .previewReader:
+            // Split routing: only the preview text opens the Reader; every other
+            // tap target follows the original-link behavior (including the
+            // feed-specific openInMiniflux preference where the platform honors it).
+            if tapTarget == .previewText { return .detail }
+            return openInMiniflux ? .miniflux : .original
+        }
     }
 }
 
