@@ -18,12 +18,14 @@ import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import de.circledev.fluxnews.nativeapp.AndroidAppLogLevel
 import de.circledev.fluxnews.nativeapp.AndroidStoragePaths
 import de.circledev.fluxnews.nativeapp.AndroidWidgetConfiguration
 import de.circledev.fluxnews.nativeapp.AndroidWidgetConfigurationStore
 import de.circledev.fluxnews.nativeapp.AndroidWidgetProjectionReader
 import de.circledev.fluxnews.nativeapp.AndroidWidgetReadFilter
 import de.circledev.fluxnews.nativeapp.AndroidWidgetScopeType
+import de.circledev.fluxnews.nativeapp.FluxApplication
 import de.circledev.fluxnews.nativeapp.MainActivity
 import de.circledev.fluxnews.nativeapp.R
 import java.io.File
@@ -50,6 +52,11 @@ class FluxNewsWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, widgetIds: IntArray) {
+        (context.applicationContext as? FluxApplication)?.diagnostics?.record(
+            AndroidAppLogLevel.Info,
+            "widget",
+            "system periodic update widgets=" + widgetIds.size,
+        )
         widgetIds.forEach { updateWidget(context, manager, it) }
     }
 

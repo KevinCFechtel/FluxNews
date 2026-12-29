@@ -71,7 +71,7 @@ class FluxApplication : Application(), SingletonImageLoader.Factory {
             store = AndroidWidgetProjectionStore(storagePaths.widget),
             scope = applicationScope,
             diagnostics = diagnostics,
-            onProjectionChanged = { AndroidWidgetUpdates.refreshAll(applicationContext) },
+            onProjectionChanged = { AndroidWidgetUpdates.refreshAll(applicationContext, diagnostics) },
         )
     }
     internal val widgetRouting: AndroidWidgetRouting by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -162,7 +162,7 @@ class FluxApplication : Application(), SingletonImageLoader.Factory {
             storagePaths = storagePaths,
             lifecycleParticipant = mediaRuntime,
             beforeCredentialRestore = legacyMigration::prepareAccountForRestore,
-            onWidgetStateCleared = { AndroidWidgetUpdates.refreshAll(applicationContext) },
+            onWidgetStateCleared = { AndroidWidgetUpdates.refreshAll(applicationContext, diagnostics) },
         )
     }
 
