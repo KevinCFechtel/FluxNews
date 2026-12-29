@@ -174,7 +174,10 @@ fn blocks_from_children(
                     });
                 }
             }
-            Some("a") => {
+            // An anchor with block children and no direct image must use the
+            // recursive block path. Direct image links still use the helper
+            // that preserves linked images and captions.
+            Some("a") if image_child(child).is_some() || !has_block_child(child) => {
                 append_inline_with_images(&mut blocks, &mut inline, child, base, simplified)
             }
             Some("ul") | Some("ol") => {
@@ -835,6 +838,13 @@ fn element_tag(node: &Handle) -> Option<String> {
         _ => None,
     }
 }
+fn image_child(node: &Handle) -> Option<Handle> {
+    node.children
+        .borrow()
+        .iter()
+        .find(|child| element_tag(child).as_deref() == Some("img"))
+        .cloned()
+}
 fn has_block_child(node: &Handle) -> bool {
     node.children.borrow().iter().any(|child| {
         matches!(
@@ -1349,6 +1359,24 @@ mod tests {
             ReaderBlock::List { items, .. }
                 if items[0].task_list_checked == None
                     && items[1].task_list_checked == Some(true)
+        ));
+    }
+
+    #[test]
+    fn top_level_links_with_block_children_keep_block_structure() {
+        let document = parse(
+            "<a href=\"/target\"><p>First</p><p>Second</p></a>",
+            "https://example.test/post",
+        );
+
+        assert_eq!(document.blocks.len(), 2);
+        assert!(matches!(
+            &document.blocks[0],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "First"
+        ));
+        assert!(matches!(
+            &document.blocks[1],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "Second"
         ));
     }
 

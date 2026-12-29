@@ -164,6 +164,18 @@ enum ReaderInlinePresentation {
     }
 }
 
+// .checkbox is macOS-only. iOS keeps the read-only Toggle and its state
+// semantics while drawing the marker with an available symbol.
+#if !os(macOS)
+private struct ReaderTaskCheckboxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+            .foregroundStyle(.secondary)
+            .frame(width: 20, height: 20)
+    }
+}
+#endif
+
 private struct ReaderBlocksView: View {
     let blocks: [ReaderBlock]
     let paragraphFont: Font?
@@ -194,11 +206,18 @@ private struct ReaderBlocksView: View {
                             Text("\(index + 1).").foregroundStyle(.secondary)
                         }
                         if let checked = item.taskListChecked {
+                            #if os(macOS)
                             Toggle(isOn: .constant(checked), label: { EmptyView() })
                                 .toggleStyle(.checkbox)
                                 .disabled(true)
                                 .frame(width: 20, height: 20)
                                 .accessibilityLabel(Text(readerBlocksText(item.blocks)))
+                            #else
+                            Toggle(isOn: .constant(checked), label: { EmptyView() })
+                                .toggleStyle(ReaderTaskCheckboxToggleStyle())
+                                .disabled(true)
+                                .accessibilityLabel(Text(readerBlocksText(item.blocks)))
+                            #endif
                         } else if !ordered {
                             Text("•").foregroundStyle(.secondary)
                         }
