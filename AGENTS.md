@@ -56,6 +56,26 @@ For Apple platforms, the canonical UniFFI packaging path is `apple/Build/build-u
 
 If a requested change requires a product/architecture decision not already covered by `ARCHITECTURE_DECISIONS.md`, stop and surface that decision instead of guessing.
 
+## Agent Review and Validation Workflow
+
+Review is part of agentic implementation and happens before the PR/CI execution stage; a PR must not be used as a substitute for performing that review. Use a reviewer context that does not inherit the implementer's conclusions or previous review approvals. Creator summaries, code comments, commit messages, assumptions, and other reviews are claims to verify, never evidence by themselves.
+
+For non-trivial changes, review the actual diff against the ticket/acceptance criteria and authoritative contracts. Record the base SHA and, once a head commit exists, the exact head SHA; use canonical build paths and available logs. Do not generalize a result from another platform, SDK, commit, or generated artifact. Limit the review depth to the changed behavior and affected target platforms; do not expand it into a broad compatibility audit.
+
+Label every finding with one of:
+
+- **Confirmed** — reproduced by an executed check or established by direct authoritative evidence such as the target SDK interface or CI compiler log.
+- **Static concern** — visible in source, but its concrete runtime effect has not been executed.
+- **Unverified** — not checked or not covered by the available evidence.
+
+Every finding must name the relevant file/symbol or command/log. Never infer API availability, compilation, test execution, migration behavior, or runtime behavior from memory or from another platform's success. Target-SDK/API inspection is permitted only where explicitly authorized and the SDK is available; otherwise record the affected API or runtime claim as **Unverified** and use the authorized CI path. Local source inspection, `git diff --check`, and formatting with `cargo fmt` or `cargo fmt --check` are permitted within the requested change scope. Builds and tests require explicit developer authorization for the exact command and target. Formatting permission does not authorize `cargo test`, `xcodebuild`, or complete platform test scripts such as `apple/ios/Build/test.sh`; a complete iOS test run requires a separate explicit request. Permission for one command or target does not extend to another. If authorization is unclear, do not run the command; ask the developer and keep the affected claim **Unverified**. Authorized local checks should still be performed before CI to catch locally detectable issues, while CI remains mandatory for build and test execution before merge.
+
+The PR/CI stage is the execution gate for the previously reviewed builds and tests; it does not replace creation-time review. After CI completes, inspect the logs for the exact head SHA and report which checks actually ran and which remain unverified. Never describe a change as tested until the corresponding check actually passed.
+
+Merge approval requires each acceptance criterion to be mapped to independent evidence; compilation and runtime criteria require executed checks for the exact target and head SHA. Missing required evidence results in **INSUFFICIENT EVIDENCE**, not approval. Regression fixes should provide fail-before/pass-after evidence where authorized; otherwise record the missing proof explicitly and obtain human acceptance.
+
+Product and architecture ambiguities require an explicit human decision. Implementation choices or documentation written by the implementer do not constitute that decision.
+
 ## Phase B — Shared Podcast / Media Core
 
 For all shared media, podcast, enclosure, playback, download, SavedMedia, media metadata, automotive media, and related synchronization work, `docs/current/MEDIA_CORE.md` is the authoritative current contract. The completed Phase-B implementation sequence is historical.
