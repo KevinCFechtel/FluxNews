@@ -2481,7 +2481,7 @@ mod tests {
         assert_eq!(
             conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            24
+            crate::storage::SCHEMA_VERSION
         );
         let bytes = std::fs::read(core.database_path()).unwrap();
         assert!(
