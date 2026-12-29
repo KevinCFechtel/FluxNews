@@ -2,7 +2,8 @@ use html5ever::{parse_document, tendril::TendrilSink};
 
 use crate::article_content;
 use crate::domain::{
-    DetailRenderingMode, ReaderBlock, ReaderDocument, ReaderInline, ReaderListItem,
+    DetailRenderingMode, ReaderBlock, ReaderDefinitionListDefinition, ReaderDefinitionListItem,
+    ReaderDocument, ReaderInline, ReaderListItem,
 };
 use crate::html_dom::{Dom, Handle, NodeData};
 
@@ -113,6 +114,13 @@ fn contains_image(blocks: &[ReaderBlock]) -> bool {
         ReaderBlock::Image { .. } => true,
         ReaderBlock::List { items, .. } => items.iter().any(|item| contains_image(&item.blocks)),
         ReaderBlock::Quote { blocks } => contains_image(blocks),
+        ReaderBlock::DefinitionList { items } => items.iter().any(|item| {
+            contains_image(&item.term)
+                || item
+                    .definitions
+                    .iter()
+                    .any(|definition| contains_image(&definition.blocks))
+        }),
         _ => false,
     })
 }
@@ -135,7 +143,7 @@ fn blocks_from_children(
             Some(tag) if IGNORED.contains(&tag) => {}
             Some("p") => {
                 flush_inline(&mut blocks, &mut inline);
-                blocks.extend(content_blocks(child, base));
+                blocks.extend(content_blocks(child, base, simplified));
             }
             Some(tag) if matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 flush_inline(&mut blocks, &mut inline);
@@ -166,20 +174,16 @@ fn blocks_from_children(
                     });
                 }
             }
-            Some("a") if image_child(child).is_some() => {
-                flush_inline(&mut blocks, &mut inline);
-                let image = image_child(child).expect("checked above");
-                if let Some(url) = image_url(&image, base) {
-                    blocks.push(ReaderBlock::Image {
-                        url,
-                        alt: attr(&image, "alt"),
-                        link: resolved_attr(child, "href", base),
-                    });
-                }
+            Some("a") => {
+                append_inline_with_images(&mut blocks, &mut inline, child, base, simplified)
             }
             Some("ul") | Some("ol") => {
                 flush_inline(&mut blocks, &mut inline);
                 blocks.push(list(child, base, simplified));
+            }
+            Some("dl") => {
+                flush_inline(&mut blocks, &mut inline);
+                blocks.push(definition_list(child, base, simplified));
             }
             Some("blockquote") => {
                 flush_inline(&mut blocks, &mut inline);
@@ -213,8 +217,7 @@ fn blocks_from_children(
             Some("table") => {
                 flush_inline(&mut blocks, &mut inline);
                 *simplified = true;
-                push_text_block(&mut blocks, inlines(child, base));
-                blocks.extend(table_images(child, base));
+                blocks.extend(table_blocks(child, base, simplified));
             }
             Some(tag) if WRAPPERS.contains(&tag) => {
                 flush_inline(&mut blocks, &mut inline);
@@ -232,7 +235,7 @@ fn blocks_from_children(
                     simplified,
                 ));
             }
-            _ => append_inlines(&mut inline, inlines(child, base)),
+            _ => append_inline_with_images(&mut blocks, &mut inline, child, base, simplified),
         }
     }
     flush_inline(&mut blocks, &mut inline);
@@ -247,14 +250,154 @@ fn list(node: &Handle, base: Option<&url::Url>, simplified: &mut bool) -> Reader
         .iter()
         .filter(|child| element_tag(child).as_deref() == Some("li"))
         .map(|child| ReaderListItem {
+            task_list_checked: task_list_checked(child),
             blocks: blocks_from_children(&child.children.borrow(), base, simplified),
         })
-        .filter(|item| !item.blocks.is_empty())
+        .filter(|item| !item.blocks.is_empty() || item.task_list_checked.is_some())
         .collect();
     ReaderBlock::List { ordered, items }
 }
 
-fn content_blocks(node: &Handle, base: Option<&url::Url>) -> Vec<ReaderBlock> {
+fn task_list_checked(node: &Handle) -> Option<bool> {
+    for child in node.children.borrow().iter() {
+        match &child.data {
+            NodeData::Text { contents } if contents.borrow().trim().is_empty() => continue,
+            NodeData::Text { .. } => return None,
+            NodeData::Element { name, .. } => match name.local.as_ref() {
+                "input" => return task_checkbox_state(child),
+                "p" => return task_list_checked(child),
+                _ => return None,
+            },
+            _ => continue,
+        }
+    }
+    None
+}
+
+fn task_checkbox_state(node: &Handle) -> Option<bool> {
+    let is_checkbox =
+        attr(node, "type").is_some_and(|value| value.eq_ignore_ascii_case("checkbox"));
+    (is_checkbox && has_attr(node, "disabled")).then(|| has_attr(node, "checked"))
+}
+
+fn definition_list(node: &Handle, base: Option<&url::Url>, simplified: &mut bool) -> ReaderBlock {
+    let mut items = Vec::new();
+    collect_definition_list_items(node, base, simplified, &mut items);
+    ReaderBlock::DefinitionList { items }
+}
+
+fn collect_definition_list_items(
+    node: &Handle,
+    base: Option<&url::Url>,
+    simplified: &mut bool,
+    items: &mut Vec<ReaderDefinitionListItem>,
+) {
+    if matches!(element_tag(node).as_deref(), Some(tag) if IGNORED.contains(&tag)) {
+        return;
+    }
+    for child in node.children.borrow().iter() {
+        match element_tag(child).as_deref() {
+            Some("dt") => items.push(ReaderDefinitionListItem {
+                term: blocks_from_children(&child.children.borrow(), base, simplified),
+                definitions: Vec::new(),
+            }),
+            Some("dd") => {
+                let definition = ReaderDefinitionListDefinition {
+                    blocks: blocks_from_children(&child.children.borrow(), base, simplified),
+                };
+                if let Some(item) = items.last_mut() {
+                    item.definitions.push(definition);
+                } else {
+                    items.push(ReaderDefinitionListItem {
+                        term: Vec::new(),
+                        definitions: vec![definition],
+                    });
+                }
+            }
+            Some("dl") => {}
+            _ => collect_definition_list_items(child, base, simplified, items),
+        }
+    }
+}
+
+fn table_blocks(node: &Handle, base: Option<&url::Url>, simplified: &mut bool) -> Vec<ReaderBlock> {
+    let mut blocks = Vec::new();
+    collect_table_blocks(node, base, simplified, &mut blocks);
+    blocks
+}
+
+fn collect_table_blocks(
+    node: &Handle,
+    base: Option<&url::Url>,
+    simplified: &mut bool,
+    blocks: &mut Vec<ReaderBlock>,
+) {
+    if matches!(element_tag(node).as_deref(), Some(tag) if IGNORED.contains(&tag)) {
+        return;
+    }
+    if matches!(&node.data, NodeData::Text { .. }) {
+        push_text_block(blocks, inline_node(node, base));
+        return;
+    }
+    if element_tag(node).as_deref() == Some("a") {
+        let mut inline = Vec::new();
+        append_inline_with_images(blocks, &mut inline, node, base, simplified);
+        flush_inline(blocks, &mut inline);
+        return;
+    }
+    if element_tag(node).as_deref() == Some("img") {
+        if let Some(image) = image_block(node, None, base) {
+            blocks.push(image);
+        }
+        return;
+    }
+    if element_tag(node).as_deref() == Some("caption") {
+        blocks.extend(blocks_from_children(
+            &node.children.borrow(),
+            base,
+            simplified,
+        ));
+        return;
+    }
+    if element_tag(node).as_deref() == Some("tr") {
+        let mut row_inlines = Vec::new();
+        let mut images = Vec::new();
+        let cells: Vec<Handle> = node
+            .children
+            .borrow()
+            .iter()
+            .filter(|child| matches!(element_tag(child).as_deref(), Some("th" | "td")))
+            .cloned()
+            .collect();
+        for (index, cell) in cells.iter().enumerate() {
+            if index > 0 {
+                append_inlines(
+                    &mut row_inlines,
+                    vec![ReaderInline::Text { text: " | ".into() }],
+                );
+            }
+            let cell_inlines = inlines(cell, base);
+            append_inlines(&mut row_inlines, cell_inlines);
+            images.extend(table_images(cell, base));
+        }
+        if !cells.is_empty() {
+            blocks.push(ReaderBlock::Paragraph {
+                inlines: row_inlines,
+            });
+        }
+        blocks.extend(images);
+        return;
+    }
+    for child in node.children.borrow().iter() {
+        collect_table_blocks(child, base, simplified, blocks);
+    }
+}
+
+fn content_blocks(
+    node: &Handle,
+    base: Option<&url::Url>,
+    simplified: &mut bool,
+) -> Vec<ReaderBlock> {
     let mut blocks = Vec::new();
     let mut inline = Vec::new();
     for child in node.children.borrow().iter() {
@@ -263,18 +406,35 @@ fn content_blocks(node: &Handle, base: Option<&url::Url>) -> Vec<ReaderBlock> {
             if let Some(image) = image_block(child, None, base) {
                 blocks.push(image);
             }
-        } else if element_tag(child).as_deref() == Some("a") && image_child(child).is_some() {
-            flush_inline(&mut blocks, &mut inline);
-            let image = image_child(child).expect("checked above");
-            if let Some(image) = image_block(&image, resolved_attr(child, "href", base), base) {
-                blocks.push(image);
-            }
         } else {
-            append_inlines(&mut inline, inline_node(child, base));
+            append_inline_with_images(&mut blocks, &mut inline, child, base, simplified);
         }
     }
     flush_inline(&mut blocks, &mut inline);
     blocks
+}
+
+fn append_inline_with_images(
+    blocks: &mut Vec<ReaderBlock>,
+    inline: &mut Vec<ReaderInline>,
+    node: &Handle,
+    base: Option<&url::Url>,
+    simplified: &mut bool,
+) {
+    let images = table_images(node, base);
+    if images.is_empty() {
+        append_inlines(inline, inline_node(node, base));
+        return;
+    }
+
+    // Inline wrappers cannot own Image blocks in the shared model. Preserve
+    // their text and linked images as adjacent blocks and expose the simplified
+    // ordering instead of silently dropping the images.
+    flush_inline(blocks, inline);
+    append_inlines(inline, inline_node(node, base));
+    flush_inline(blocks, inline);
+    *simplified = true;
+    blocks.extend(images);
 }
 
 fn image_block(
@@ -309,6 +469,9 @@ fn inline_node(node: &Handle, base: Option<&url::Url>) -> Vec<ReaderInline> {
                 inlines: inlines(node, base),
             }],
             "em" | "i" => vec![ReaderInline::Italic {
+                inlines: inlines(node, base),
+            }],
+            "del" | "s" | "strike" => vec![ReaderInline::Strikethrough {
                 inlines: inlines(node, base),
             }],
             "code" => vec![ReaderInline::Code {
@@ -348,11 +511,27 @@ fn project_blocks(blocks: Vec<ReaderBlock>, mode: DetailRenderingMode) -> Vec<Re
                     .into_iter()
                     .map(|item| ReaderListItem {
                         blocks: project_blocks(item.blocks, mode),
+                        task_list_checked: item.task_list_checked,
                     })
                     .collect(),
             }),
             ReaderBlock::Quote { blocks } => Some(ReaderBlock::Quote {
                 blocks: project_blocks(blocks, mode),
+            }),
+            ReaderBlock::DefinitionList { items } => Some(ReaderBlock::DefinitionList {
+                items: items
+                    .into_iter()
+                    .map(|item| ReaderDefinitionListItem {
+                        term: project_blocks(item.term, mode),
+                        definitions: item
+                            .definitions
+                            .into_iter()
+                            .map(|definition| ReaderDefinitionListDefinition {
+                                blocks: project_blocks(definition.blocks, mode),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
             }),
             other => Some(other),
         })
@@ -367,7 +546,9 @@ fn project_inlines(inlines: Vec<ReaderInline>, mode: DetailRenderingMode) -> Vec
     for inline in inlines {
         match inline {
             ReaderInline::Text { .. } => projected.push(inline),
-            ReaderInline::Bold { inlines } | ReaderInline::Italic { inlines } => {
+            ReaderInline::Bold { inlines }
+            | ReaderInline::Italic { inlines }
+            | ReaderInline::Strikethrough { inlines } => {
                 append_inlines(&mut projected, project_inlines(inlines, mode));
             }
             ReaderInline::Code { text } => {
@@ -428,9 +609,13 @@ fn truncate_block(block: ReaderBlock, limit: usize) -> Option<ReaderBlock> {
                     remaining -= count;
                     kept.push(item);
                 } else {
+                    let task_list_checked = item.task_list_checked;
                     let (blocks, _) = truncate(item.blocks, remaining as u32);
                     if !blocks.is_empty() {
-                        kept.push(ReaderListItem { blocks });
+                        kept.push(ReaderListItem {
+                            blocks,
+                            task_list_checked,
+                        });
                     }
                     break;
                 }
@@ -440,8 +625,73 @@ fn truncate_block(block: ReaderBlock, limit: usize) -> Option<ReaderBlock> {
                 items: kept,
             })
         }
+        ReaderBlock::DefinitionList { items } => truncate_definition_list(items, limit)
+            .map(|items| ReaderBlock::DefinitionList { items }),
         other => Some(other),
     }
+}
+
+fn truncate_definition_list(
+    items: Vec<ReaderDefinitionListItem>,
+    limit: usize,
+) -> Option<Vec<ReaderDefinitionListItem>> {
+    let mut remaining = limit;
+    let mut kept = Vec::new();
+    for item in items {
+        let count: usize = item.term.iter().map(block_text_len).sum::<usize>()
+            + item
+                .definitions
+                .iter()
+                .flat_map(|definition| &definition.blocks)
+                .map(block_text_len)
+                .sum::<usize>();
+        if count <= remaining {
+            remaining -= count;
+            kept.push(item);
+            continue;
+        }
+
+        let (term, term_was_truncated) = truncate(item.term, remaining as u32);
+        let used: usize = term.iter().map(block_text_len).sum();
+        remaining = remaining.saturating_sub(used);
+        let definitions = if term_was_truncated || remaining == 0 {
+            Vec::new()
+        } else {
+            truncate_definitions(item.definitions, remaining as u32).0
+        };
+        if !term.is_empty() || !definitions.is_empty() {
+            kept.push(ReaderDefinitionListItem { term, definitions });
+        }
+        break;
+    }
+    (!kept.is_empty()).then_some(kept)
+}
+
+fn truncate_definitions(
+    definitions: Vec<ReaderDefinitionListDefinition>,
+    limit: u32,
+) -> (Vec<ReaderDefinitionListDefinition>, bool) {
+    let mut remaining = limit as usize;
+    let mut result = Vec::new();
+    for definition in definitions {
+        if remaining == 0 {
+            return (result, true);
+        }
+        let count: usize = definition.blocks.iter().map(block_text_len).sum();
+        if count <= remaining {
+            remaining -= count;
+            result.push(definition);
+            continue;
+        }
+        if remaining > 0 {
+            let (blocks, _) = truncate(definition.blocks, remaining as u32);
+            if !blocks.is_empty() {
+                result.push(ReaderDefinitionListDefinition { blocks });
+            }
+        }
+        return (result, true);
+    }
+    (result, false)
 }
 
 fn truncate_inlines(inlines: Vec<ReaderInline>, limit: usize) -> Option<Vec<ReaderInline>> {
@@ -480,6 +730,9 @@ fn truncate_inline(inline: ReaderInline, limit: usize) -> ReaderInline {
             url,
             inlines: truncate_inlines(inlines, limit).unwrap_or_default(),
         },
+        ReaderInline::Strikethrough { inlines } => ReaderInline::Strikethrough {
+            inlines: truncate_inlines(inlines, limit).unwrap_or_default(),
+        },
     }
 }
 
@@ -495,6 +748,18 @@ fn block_text_len(block: &ReaderBlock) -> usize {
             .sum(),
         ReaderBlock::Quote { blocks } => blocks.iter().map(block_text_len).sum(),
         ReaderBlock::CodeBlock { text } => text.chars().count(),
+        ReaderBlock::DefinitionList { items } => items
+            .iter()
+            .map(|item| {
+                item.term.iter().map(block_text_len).sum::<usize>()
+                    + item
+                        .definitions
+                        .iter()
+                        .flat_map(|definition| &definition.blocks)
+                        .map(block_text_len)
+                        .sum::<usize>()
+            })
+            .sum(),
         ReaderBlock::Image { .. }
         | ReaderBlock::HorizontalRule
         | ReaderBlock::ExternalContent { .. } => 0,
@@ -506,7 +771,8 @@ fn inline_text_len(inline: &ReaderInline) -> usize {
         ReaderInline::Text { text } | ReaderInline::Code { text } => text.chars().count(),
         ReaderInline::Bold { inlines }
         | ReaderInline::Italic { inlines }
-        | ReaderInline::Link { inlines, .. } => inlines.iter().map(inline_text_len).sum(),
+        | ReaderInline::Link { inlines, .. }
+        | ReaderInline::Strikethrough { inlines } => inlines.iter().map(inline_text_len).sum(),
     }
 }
 
@@ -547,7 +813,8 @@ fn inline_text(inlines: &[ReaderInline]) -> String {
             ReaderInline::Text { text } | ReaderInline::Code { text } => text.clone(),
             ReaderInline::Bold { inlines }
             | ReaderInline::Italic { inlines }
-            | ReaderInline::Link { inlines, .. } => inline_text(inlines),
+            | ReaderInline::Link { inlines, .. }
+            | ReaderInline::Strikethrough { inlines } => inline_text(inlines),
         })
         .collect()
 }
@@ -568,13 +835,6 @@ fn element_tag(node: &Handle) -> Option<String> {
         _ => None,
     }
 }
-fn image_child(node: &Handle) -> Option<Handle> {
-    node.children
-        .borrow()
-        .iter()
-        .find(|child| element_tag(child).as_deref() == Some("img"))
-        .cloned()
-}
 fn has_block_child(node: &Handle) -> bool {
     node.children.borrow().iter().any(|child| {
         matches!(
@@ -589,6 +849,7 @@ fn has_block_child(node: &Handle) -> bool {
                     | "img"
                     | "ul"
                     | "ol"
+                    | "dl"
                     | "blockquote"
                     | "pre"
                     | "hr"
@@ -613,6 +874,9 @@ fn collect_table_images(
     base: Option<&url::Url>,
     images: &mut Vec<ReaderBlock>,
 ) {
+    if matches!(element_tag(node).as_deref(), Some(tag) if IGNORED.contains(&tag)) {
+        return;
+    }
     let link = if element_tag(node).as_deref() == Some("a") {
         resolved_attr(node, "href", base).or(enclosing_link)
     } else {
@@ -639,6 +903,15 @@ fn attr(node: &Handle, key: &str) -> Option<String> {
         _ => None,
     }
 }
+fn has_attr(node: &Handle, key: &str) -> bool {
+    match &node.data {
+        NodeData::Element { attrs, .. } => attrs
+            .borrow()
+            .iter()
+            .any(|attribute| <_ as AsRef<str>>::as_ref(&attribute.name.local) == key),
+        _ => false,
+    }
+}
 fn resolved_attr(node: &Handle, key: &str, base: Option<&url::Url>) -> Option<String> {
     let value = attr(node, key)?;
     if value.to_ascii_lowercase().starts_with("data:") {
@@ -662,6 +935,472 @@ fn image_url(node: &Handle, base: Option<&url::Url>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn text_of_blocks(blocks: &[ReaderBlock]) -> String {
+        blocks
+            .iter()
+            .map(|block| match block {
+                ReaderBlock::Paragraph { inlines } | ReaderBlock::Heading { inlines, .. } => {
+                    inline_text(inlines)
+                }
+                ReaderBlock::List { items, .. } => items
+                    .iter()
+                    .map(|item| text_of_blocks(&item.blocks))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                ReaderBlock::DefinitionList { items } => items
+                    .iter()
+                    .map(|item| {
+                        let definitions = item
+                            .definitions
+                            .iter()
+                            .map(|definition| text_of_blocks(&definition.blocks))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        format!("{}\n{}", text_of_blocks(&item.term), definitions)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                ReaderBlock::Quote { blocks } => text_of_blocks(blocks),
+                ReaderBlock::CodeBlock { text } => text.clone(),
+                ReaderBlock::ExternalContent { url, label } => {
+                    label.clone().unwrap_or_else(|| url.clone())
+                }
+                ReaderBlock::Image { .. } | ReaderBlock::HorizontalRule => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn metadata_and_heading_attributes_do_not_leak_into_reader() {
+        for content in ["---\ntitle: hidden\n---\n", "+++\ntitle: hidden\n+++\n"] {
+            let document = parse(content, "https://example.test/post");
+            assert!(document.blocks.is_empty());
+            assert!(!document.has_simplified_content);
+        }
+
+        let document = parse(
+            "---\ntitle: hidden\n---\n\n# Visible {#ident .large key=value}\n\nBody",
+            "https://example.test/post",
+        );
+        assert_eq!(document.blocks.len(), 2);
+        assert!(!document.has_simplified_content);
+        assert!(matches!(
+            &document.blocks[0],
+            ReaderBlock::Heading { level: 1, inlines } if inline_text(inlines) == "Visible"
+        ));
+        assert!(matches!(
+            &document.blocks[1],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "Body"
+        ));
+        let text = text_of_blocks(&document.blocks);
+        for hidden in ["hidden", "ident", "large", "key=value"] {
+            assert!(!text.contains(hidden));
+        }
+
+        let unclosed = parse("---\ntitle: visible\n", "https://example.test/post");
+        assert!(text_of_blocks(&unclosed.blocks).contains("title: visible"));
+    }
+
+    #[test]
+    fn strikethrough_preserves_nested_semantics_projection_and_images() {
+        let content = "Before ~~deleted **bold** [link](/target)~~ after\n\n~~![Alt](/image.jpg)~~";
+        let document = parse(content, "https://example.test/post");
+        assert!(document.has_simplified_content);
+        let ReaderBlock::Paragraph { inlines } = &document.blocks[0] else {
+            panic!("expected paragraph");
+        };
+        let strikethrough = inlines
+            .iter()
+            .find_map(|inline| match inline {
+                ReaderInline::Strikethrough { inlines } => Some(inlines),
+                _ => None,
+            })
+            .expect("expected strikethrough");
+        assert!(
+            strikethrough
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Bold { .. }))
+        );
+        assert!(strikethrough.iter().any(|inline| matches!(
+            inline,
+            ReaderInline::Link { url, .. } if url == "https://example.test/target"
+        )));
+        assert!(document.blocks.iter().any(|block| matches!(
+            block,
+            ReaderBlock::Image { url, .. } if url == "https://example.test/image.jpg"
+        )));
+
+        let text_only = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::TextOnly,
+            None,
+        );
+        assert_eq!(text_only.blocks.len(), 1);
+        assert!(matches!(
+            &text_only.blocks[0],
+            ReaderBlock::Paragraph { inlines }
+                if inline_text(inlines) == "Before deleted bold link after"
+                    && inlines.iter().all(|inline| matches!(inline, ReaderInline::Text { .. }))
+        ));
+
+        let with_fallback = project_with_fallback_image(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::Rendered,
+            None,
+            Some("https://images.test/fallback.jpg"),
+        );
+        assert_eq!(
+            with_fallback
+                .blocks
+                .iter()
+                .filter(|block| matches!(block, ReaderBlock::Image { .. }))
+                .count(),
+            1
+        );
+        assert!(!format!("{:?}", with_fallback.blocks).contains("fallback.jpg"));
+
+        let truncated = project(
+            parse("Before ~~deleted~~ after", "https://example.test/post"),
+            DetailRenderingMode::Rendered,
+            Some(9),
+        );
+        assert!(truncated.was_truncated);
+        assert!(matches!(
+            &truncated.blocks[0],
+            ReaderBlock::Paragraph { inlines }
+                if inlines.iter().any(|inline| matches!(inline, ReaderInline::Strikethrough { .. }))
+        ));
+    }
+
+    #[test]
+    fn pipe_tables_flatten_rows_without_losing_cells_links_or_images() {
+        let content = "| Left | Middle | Right |\n| --- | --- | --- |\n| **A** | ![Alt](/image.jpg) | [C](/c) |";
+        let document = parse(content, "https://example.test/post");
+        assert!(document.has_simplified_content);
+        assert_eq!(document.blocks.len(), 3);
+        assert!(matches!(
+            &document.blocks[0],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "Left | Middle | Right"
+        ));
+        assert!(matches!(
+            &document.blocks[1],
+            ReaderBlock::Paragraph { inlines }
+                if inline_text(inlines) == "A |  | C"
+                    && inlines.iter().any(|inline| matches!(inline, ReaderInline::Bold { .. }))
+                    && inlines.iter().any(|inline| matches!(inline, ReaderInline::Link { url, .. } if url == "https://example.test/c"))
+        ));
+        assert!(matches!(
+            &document.blocks[2],
+            ReaderBlock::Image { url, alt: Some(alt), .. }
+                if url == "https://example.test/image.jpg" && alt == "Alt"
+        ));
+
+        let text_only = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::TextOnly,
+            None,
+        );
+        assert_eq!(text_only.blocks.len(), 2);
+        assert!(!contains_image(&text_only.blocks));
+        assert!(text_only.blocks.iter().all(|block| matches!(
+            block,
+            ReaderBlock::Paragraph { inlines }
+                if inlines.iter().all(|inline| matches!(inline, ReaderInline::Text { .. }))
+        )));
+
+        let truncated = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::Rendered,
+            Some(10),
+        );
+        assert!(truncated.was_truncated);
+        assert!(block_text_len(&truncated.blocks[0]) <= 10);
+    }
+
+    #[test]
+    fn table_fallback_preserves_empty_and_image_only_rows() {
+        let empty = parse(
+            "| A | B |\n| --- | --- |\n|   |   |",
+            "https://example.test/post",
+        );
+        assert_eq!(empty.blocks.len(), 2);
+        assert!(matches!(
+            &empty.blocks[1],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == " | "
+        ));
+
+        let image_only = parse(
+            "| A | B | C |\n| --- | --- | --- |\n|  | ![Alt](/image.jpg) |  |",
+            "https://example.test/post",
+        );
+        assert_eq!(image_only.blocks.len(), 3);
+        assert!(matches!(
+            &image_only.blocks[1],
+            ReaderBlock::Paragraph { inlines } if inline_text(inlines) == " |  | "
+        ));
+        assert!(matches!(
+            &image_only.blocks[2],
+            ReaderBlock::Image { url, .. } if url == "https://example.test/image.jpg"
+        ));
+    }
+
+    #[test]
+    fn table_captions_and_orphan_images_survive_the_text_fallback() {
+        let document = parse(
+            "<table><caption>Cap <strong>Caption</strong></caption><img src=\"/orphan.jpg\" alt=\"Orphan\"><tr><td>Cell</td></tr></table>",
+            "https://example.test/post",
+        );
+        assert!(document.has_simplified_content);
+        let text = text_of_blocks(&document.blocks);
+        assert!(text.contains("Cap Caption"));
+        assert!(text.contains("Cell"));
+        assert!(contains_image(&document.blocks));
+        assert!(format!("{:?}", document.blocks).contains("https://example.test/orphan.jpg"));
+    }
+
+    #[test]
+    fn definition_lists_preserve_terms_and_individual_definitions() {
+        let tight = parse(
+            "apple\n:   red fruit\n:   computer **company**\n\norange\n:   orange fruit\n:   telecom company",
+            "https://example.test/post",
+        );
+        let ReaderBlock::DefinitionList { items } = &tight.blocks[0] else {
+            panic!("expected definition list");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].definitions.len(), 2);
+        assert_eq!(items[1].definitions.len(), 2);
+        assert_eq!(text_of_blocks(&items[0].term).trim(), "apple");
+        assert_eq!(
+            text_of_blocks(&items[0].definitions[0].blocks).trim(),
+            "red fruit"
+        );
+        assert_eq!(
+            text_of_blocks(&items[0].definitions[1].blocks).trim(),
+            "computer company"
+        );
+        assert_eq!(text_of_blocks(&items[1].term).trim(), "orange");
+        assert!(items[0].definitions[1].blocks.iter().any(|block| {
+            matches!(block, ReaderBlock::Paragraph { inlines } if inlines.iter().any(|inline| matches!(inline, ReaderInline::Bold { .. })))
+        }));
+
+        let loose = parse(
+            "apple\n\n:   red fruit\n\n:   computer company",
+            "https://example.test/post",
+        );
+        let ReaderBlock::DefinitionList { items } = &loose.blocks[0] else {
+            panic!("expected definition list");
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].definitions.len(), 2);
+        assert_eq!(
+            text_of_blocks(&items[0].definitions[0].blocks).trim(),
+            "red fruit"
+        );
+        assert_eq!(
+            text_of_blocks(&items[0].definitions[1].blocks).trim(),
+            "computer company"
+        );
+    }
+
+    #[test]
+    fn definition_list_images_are_preserved_and_omitted_in_text_only() {
+        let content = "<dl><dt>Term <img src=\"/term.jpg\" alt=\"Term image\"></dt><dd>Definition <img src=\"/definition.jpg\" alt=\"Definition image\"></dd></dl>";
+        let document = parse(content, "https://example.test/post");
+        assert!(contains_image(&document.blocks));
+        let debug = format!("{:?}", document.blocks);
+        assert!(debug.contains("https://example.test/term.jpg"));
+        assert!(debug.contains("https://example.test/definition.jpg"));
+
+        let text_only = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::TextOnly,
+            None,
+        );
+        assert!(!contains_image(&text_only.blocks));
+        let text = text_of_blocks(&text_only.blocks);
+        assert!(text.contains("Term"));
+        assert!(text.contains("Definition"));
+    }
+
+    #[test]
+    fn definition_list_truncation_shares_one_budget_across_terms_and_definitions() {
+        let document = project(
+            parse(
+                "apple\n:   red fruit\n:   computer company\n\norange\n:   orange fruit",
+                "https://example.test/post",
+            ),
+            DetailRenderingMode::Rendered,
+            Some(10),
+        );
+        assert!(document.was_truncated);
+        let ReaderBlock::DefinitionList { items } = &document.blocks[0] else {
+            panic!("expected definition list");
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].definitions.len(), 1);
+        assert_eq!(text_of_blocks(&items[0].term).trim(), "apple");
+        assert_eq!(
+            text_of_blocks(&items[0].definitions[0].blocks).trim(),
+            "red"
+        );
+    }
+
+    #[test]
+    fn task_lists_preserve_checked_unchecked_mixed_and_loose_items() {
+        for content in [
+            "- [ ] foo\n- [x] bar\n- plain",
+            "* [ ] foo\n\n* [x] bar\n\n* plain",
+        ] {
+            let document = parse(content, "https://example.test/post");
+            let ReaderBlock::List {
+                ordered: false,
+                items,
+            } = &document.blocks[0]
+            else {
+                panic!("expected unordered list");
+            };
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[0].task_list_checked, Some(false));
+            assert_eq!(items[1].task_list_checked, Some(true));
+            assert_eq!(items[2].task_list_checked, None);
+            for (item, expected) in items.iter().zip(["foo", "bar", "plain"]) {
+                assert_eq!(text_of_blocks(&item.blocks).trim(), expected);
+            }
+
+            let text_only = project(
+                parse(content, "https://example.test/post"),
+                DetailRenderingMode::TextOnly,
+                None,
+            );
+            let ReaderBlock::List { items, .. } = &text_only.blocks[0] else {
+                panic!("expected projected list");
+            };
+            assert_eq!(items[0].task_list_checked, Some(false));
+            assert_eq!(items[1].task_list_checked, Some(true));
+            assert_eq!(items[2].task_list_checked, None);
+        }
+
+        let ordered = parse("1. [ ] foo\n2. [x] bar", "https://example.test/post");
+        assert!(matches!(
+            &ordered.blocks[0],
+            ReaderBlock::List { ordered: true, items }
+                if items[0].task_list_checked == Some(false)
+                    && items[1].task_list_checked == Some(true)
+        ));
+    }
+
+    #[test]
+    fn task_list_state_does_not_leak_from_nested_lists_and_empty_tasks_survive() {
+        let document = parse(
+            "- parent\n  - [x] child\n- [ ] sibling",
+            "https://example.test/post",
+        );
+        let ReaderBlock::List { items, .. } = &document.blocks[0] else {
+            panic!("expected list");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].task_list_checked, None);
+        assert_eq!(items[1].task_list_checked, Some(false));
+        let nested = items[0]
+            .blocks
+            .iter()
+            .find_map(|block| match block {
+                ReaderBlock::List { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("expected nested list");
+        assert_eq!(nested[0].task_list_checked, Some(true));
+
+        let empty = parse("* [ ] \n", "https://example.test/post");
+        assert!(matches!(
+            &empty.blocks[0],
+            ReaderBlock::List { items, .. }
+                if items.len() == 1 && items[0].task_list_checked == Some(false)
+        ));
+    }
+
+    #[test]
+    fn task_list_state_survives_partial_truncation_and_html_maps_only_read_only_inputs() {
+        let parsed = parse("- [x] alpha\n- [ ] beta", "https://example.test/post");
+        let first_count = match &parsed.blocks[0] {
+            ReaderBlock::List { items, .. } => {
+                items[0].blocks.iter().map(block_text_len).sum::<usize>() as u32
+            }
+            _ => panic!("expected list"),
+        };
+        let truncated = project(parsed, DetailRenderingMode::Rendered, Some(first_count + 1));
+        assert!(truncated.was_truncated);
+        let ReaderBlock::List { items, .. } = &truncated.blocks[0] else {
+            panic!("expected truncated list");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].task_list_checked, Some(true));
+        assert_eq!(items[1].task_list_checked, Some(false));
+
+        let html = parse(
+            "<ul><li><input type=\"checkbox\" checked>Enabled</li><li><input disabled type=\"checkbox\" checked>Readonly</li></ul>",
+            "https://example.test/post",
+        );
+        assert!(matches!(
+            &html.blocks[0],
+            ReaderBlock::List { items, .. }
+                if items[0].task_list_checked == None
+                    && items[1].task_list_checked == Some(true)
+        ));
+    }
+
+    #[test]
+    fn linked_image_subtrees_keep_captions_and_every_image() {
+        for content in [
+            "<p><a href=\"/target\"><img src=\"/one.jpg\">caption<img src=\"/two.jpg\"></a></p>",
+            "<a href=\"/target\"><img src=\"/one.jpg\">caption<img src=\"/two.jpg\"></a>",
+            "<table><caption><a href=\"/target\"><img src=\"/one.jpg\">caption<img src=\"/two.jpg\"></a></caption><tr><td>Cell</td></tr></table>",
+            "<table><tr><td><a href=\"/target\"><img src=\"/one.jpg\">caption<img src=\"/two.jpg\"></a></td></tr></table>",
+        ] {
+            let document = parse(content, "https://example.test/post");
+            assert!(document.has_simplified_content);
+            let debug = format!("{:?}", document.blocks);
+            assert!(debug.contains("caption"));
+            assert!(debug.contains("https://example.test/one.jpg"));
+            assert!(debug.contains("https://example.test/two.jpg"));
+            assert!(debug.contains("https://example.test/target"));
+            assert!(text_of_blocks(&document.blocks).contains("caption"));
+
+            let text_only = project(
+                parse(content, "https://example.test/post"),
+                DetailRenderingMode::TextOnly,
+                None,
+            );
+            assert!(!contains_image(&text_only.blocks));
+            assert!(text_of_blocks(&text_only.blocks).contains("caption"));
+        }
+    }
+
+    #[test]
+    fn ignored_subtrees_do_not_leak_images_or_block_fallback() {
+        let document = parse(
+            "<p><span><canvas><img src=\"/bad.jpg\"></canvas><form><img src=\"/form.jpg\"></form></span></p>",
+            "https://example.test/post",
+        );
+        assert!(!contains_image(&document.blocks));
+        let debug = format!("{:?}", document.blocks);
+        assert!(!debug.contains("bad.jpg"));
+        assert!(!debug.contains("form.jpg"));
+
+        let projected = project_with_fallback_image(
+            document,
+            DetailRenderingMode::Rendered,
+            None,
+            Some("https://images.test/fallback.jpg"),
+        );
+        assert!(matches!(
+            &projected.blocks[0],
+            ReaderBlock::Image { url, .. } if url == "https://images.test/fallback.jpg"
+        ));
+    }
 
     #[test]
     fn parser_preserves_supported_semantics_and_simplifies_embeds() {
@@ -703,10 +1442,16 @@ mod tests {
             ReaderBlock::Heading { level: 1, .. }
         ));
         assert!(matches!(document.blocks[1], ReaderBlock::Paragraph { .. }));
-        assert!(matches!(
-            document.blocks[2],
-            ReaderBlock::List { ordered: false, .. }
-        ));
+        let ReaderBlock::List {
+            ordered: false,
+            items,
+        } = &document.blocks[2]
+        else {
+            panic!("expected unordered list");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(text_of_blocks(&items[0].blocks).trim(), "One");
+        assert_eq!(text_of_blocks(&items[1].blocks).trim(), "Two");
         assert!(matches!(document.blocks[3], ReaderBlock::Quote { .. }));
         assert!(matches!(
             &document.blocks[4],
@@ -928,6 +1673,7 @@ mod tests {
                         alt: None,
                         link: None,
                     }],
+                    task_list_checked: None,
                 }],
             }],
         }]));

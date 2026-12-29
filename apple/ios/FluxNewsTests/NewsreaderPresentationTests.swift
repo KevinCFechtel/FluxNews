@@ -7637,20 +7637,77 @@ final class NewsreaderPresentationTests: XCTestCase {
             .bold(inlines: [.text(text: "bold")]),
             .italic(inlines: [.text(text: "italic")]),
             .code(text: "code"),
-            .link(url: "https://example.com", inlines: [.text(text: "link")])
+            .link(url: "https://example.com", inlines: [.text(text: "link")]),
+            .strikethrough(inlines: [.text(text: "strike")]),
         ]
         let blocks: [ReaderBlock] = [
             .paragraph(inlines: inline),
             .heading(level: 2, inlines: inline),
             .image(url: "https://example.com/image.png", alt: "image", link: nil),
-            .listBlock(ordered: false, items: [.init(blocks: [.paragraph(inlines: inline)])]),
+            .listBlock(ordered: false, items: [
+                .init(blocks: [.paragraph(inlines: inline)], taskListChecked: nil),
+                .init(blocks: [.paragraph(inlines: inline)], taskListChecked: false),
+                .init(blocks: [.paragraph(inlines: inline)], taskListChecked: true),
+            ]),
             .quote(blocks: [.paragraph(inlines: inline)]),
             .codeBlock(text: "code"),
             .horizontalRule,
-            .externalContent(url: "https://example.com", label: "external")
+            .externalContent(url: "https://example.com", label: "external"),
+            .definitionList(items: [
+                .init(
+                    term: [.paragraph(inlines: inline)],
+                    definitions: [
+                        .init(blocks: [.paragraph(inlines: inline)]),
+                    ]
+                ),
+            ]),
         ]
-        XCTAssertEqual(blocks.count, 8)
-        XCTAssertEqual(inline.count, 5)
+        XCTAssertEqual(blocks.count, 9)
+        XCTAssertEqual(inline.count, 6)
+    }
+
+    func testReaderInlinePresentationCombinesNestedIntentsAndAttributes() throws {
+        let attributed = ReaderInlinePresentation.text([
+            .strikethrough(inlines: [
+                .bold(inlines: [
+                    .italic(inlines: [
+                        .link(
+                            url: "https://example.com",
+                            inlines: [.text(text: "nested")]
+                        ),
+                    ]),
+                ]),
+            ]),
+        ])
+
+        XCTAssertEqual(String(attributed.characters), "nested")
+        let run = try XCTUnwrap(attributed.runs.first)
+        let intent = try XCTUnwrap(run.inlinePresentationIntent)
+        XCTAssertTrue(intent.contains(.stronglyEmphasized))
+        XCTAssertTrue(intent.contains(.emphasized))
+        XCTAssertEqual(run.strikethroughStyle, .single)
+        XCTAssertEqual(run.link, URL(string: "https://example.com"))
+    }
+
+    func testReaderInlinePresentationPreservesSiblingRunIntents() throws {
+        let attributed = ReaderInlinePresentation.text([
+            .bold(inlines: [
+                .italic(inlines: [.text(text: "a")]),
+                .text(text: "b"),
+            ]),
+        ])
+
+        XCTAssertEqual(String(attributed.characters), "ab")
+        let runs = Array(attributed.runs)
+        XCTAssertEqual(runs.count, 2)
+        let firstRun = try XCTUnwrap(runs.first)
+        let secondRun = try XCTUnwrap(runs.dropFirst().first)
+        let firstIntent = try XCTUnwrap(firstRun.inlinePresentationIntent)
+        let secondIntent = try XCTUnwrap(secondRun.inlinePresentationIntent)
+        XCTAssertTrue(firstIntent.contains(.stronglyEmphasized))
+        XCTAssertTrue(firstIntent.contains(.emphasized))
+        XCTAssertTrue(secondIntent.contains(.stronglyEmphasized))
+        XCTAssertFalse(secondIntent.contains(.emphasized))
     }
 
 

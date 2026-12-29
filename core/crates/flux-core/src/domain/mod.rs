@@ -412,10 +412,27 @@ pub enum ReaderBlock {
         url: String,
         label: Option<String>,
     },
+    DefinitionList {
+        items: Vec<ReaderDefinitionListItem>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReaderListItem {
+    pub blocks: Vec<ReaderBlock>,
+    /// `Some` contains the read-only state of a task item; `None` marks an
+    /// ordinary list item.
+    pub task_list_checked: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderDefinitionListItem {
+    pub term: Vec<ReaderBlock>,
+    pub definitions: Vec<ReaderDefinitionListDefinition>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReaderDefinitionListDefinition {
     pub blocks: Vec<ReaderBlock>,
 }
 
@@ -435,6 +452,9 @@ pub enum ReaderInline {
     },
     Link {
         url: String,
+        inlines: Vec<ReaderInline>,
+    },
+    Strikethrough {
         inlines: Vec<ReaderInline>,
     },
 }

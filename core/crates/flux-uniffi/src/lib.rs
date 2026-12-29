@@ -161,9 +161,22 @@ pub enum ReaderBlock {
         url: String,
         label: Option<String>,
     },
+    DefinitionList {
+        items: Vec<ReaderDefinitionListItem>,
+    },
 }
 #[derive(uniffi::Record)]
 pub struct ReaderListItem {
+    pub blocks: Vec<ReaderBlock>,
+    pub task_list_checked: Option<bool>,
+}
+#[derive(uniffi::Record)]
+pub struct ReaderDefinitionListItem {
+    pub term: Vec<ReaderBlock>,
+    pub definitions: Vec<ReaderDefinitionListDefinition>,
+}
+#[derive(uniffi::Record)]
+pub struct ReaderDefinitionListDefinition {
     pub blocks: Vec<ReaderBlock>,
 }
 #[derive(uniffi::Enum)]
@@ -182,6 +195,9 @@ pub enum ReaderInline {
     },
     Link {
         url: String,
+        inlines: Vec<ReaderInline>,
+    },
+    Strikethrough {
         inlines: Vec<ReaderInline>,
     },
 }
@@ -2301,11 +2317,30 @@ impl From<domain::ReaderBlock> for ReaderBlock {
             domain::ReaderBlock::ExternalContent { url, label } => {
                 Self::ExternalContent { url, label }
             }
+            domain::ReaderBlock::DefinitionList { items } => Self::DefinitionList {
+                items: items.into_iter().map(Into::into).collect(),
+            },
         }
     }
 }
 impl From<domain::ReaderListItem> for ReaderListItem {
     fn from(value: domain::ReaderListItem) -> Self {
+        Self {
+            blocks: value.blocks.into_iter().map(Into::into).collect(),
+            task_list_checked: value.task_list_checked,
+        }
+    }
+}
+impl From<domain::ReaderDefinitionListItem> for ReaderDefinitionListItem {
+    fn from(value: domain::ReaderDefinitionListItem) -> Self {
+        Self {
+            term: value.term.into_iter().map(Into::into).collect(),
+            definitions: value.definitions.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+impl From<domain::ReaderDefinitionListDefinition> for ReaderDefinitionListDefinition {
+    fn from(value: domain::ReaderDefinitionListDefinition) -> Self {
         Self {
             blocks: value.blocks.into_iter().map(Into::into).collect(),
         }
@@ -2324,6 +2359,9 @@ impl From<domain::ReaderInline> for ReaderInline {
             domain::ReaderInline::Code { text } => Self::Code { text },
             domain::ReaderInline::Link { url, inlines } => Self::Link {
                 url,
+                inlines: inlines.into_iter().map(Into::into).collect(),
+            },
+            domain::ReaderInline::Strikethrough { inlines } => Self::Strikethrough {
                 inlines: inlines.into_iter().map(Into::into).collect(),
             },
         }
@@ -3150,5 +3188,63 @@ mod tests {
         assert_eq!(projection.audio_enclosures[0].enclosure.id, 42);
         assert_eq!(projection.audio_enclosures[0].duration_ms, Some(60_000));
         assert_eq!(projection.active_enclosure_id, Some(42));
+    }
+
+    #[test]
+    fn reader_extensions_preserve_recursive_dto_mapping_and_task_state() {
+        let text_block = |text: &str| domain::ReaderBlock::Paragraph {
+            inlines: vec![domain::ReaderInline::Text { text: text.into() }],
+        };
+        let mapped: ReaderDocument = domain::ReaderDocument {
+            blocks: vec![
+                domain::ReaderBlock::List {
+                    ordered: false,
+                    items: vec![domain::ReaderListItem {
+                        blocks: vec![domain::ReaderBlock::Paragraph {
+                            inlines: vec![domain::ReaderInline::Strikethrough {
+                                inlines: vec![domain::ReaderInline::Text {
+                                    text: "deleted".into(),
+                                }],
+                            }],
+                        }],
+                        task_list_checked: Some(true),
+                    }],
+                },
+                domain::ReaderBlock::DefinitionList {
+                    items: vec![domain::ReaderDefinitionListItem {
+                        term: vec![text_block("Term")],
+                        definitions: vec![domain::ReaderDefinitionListDefinition {
+                            blocks: vec![text_block("Definition")],
+                        }],
+                    }],
+                },
+            ],
+            has_simplified_content: false,
+            was_truncated: false,
+        }
+        .into();
+
+        let ReaderBlock::ListBlock { items, .. } = &mapped.blocks[0] else {
+            panic!("expected list block");
+        };
+        assert_eq!(items[0].task_list_checked, Some(true));
+        let ReaderBlock::Paragraph { inlines } = &items[0].blocks[0] else {
+            panic!("expected paragraph");
+        };
+        assert!(matches!(
+            &inlines[0],
+            ReaderInline::Strikethrough { inlines }
+                if matches!(&inlines[0], ReaderInline::Text { text } if text == "deleted")
+        ));
+
+        let ReaderBlock::DefinitionList { items } = &mapped.blocks[1] else {
+            panic!("expected definition list");
+        };
+        assert_eq!(items[0].definitions.len(), 1);
+        assert!(matches!(
+            &items[0].definitions[0].blocks[0],
+            ReaderBlock::Paragraph { inlines }
+                if matches!(&inlines[0], ReaderInline::Text { text } if text == "Definition")
+        ));
     }
 }

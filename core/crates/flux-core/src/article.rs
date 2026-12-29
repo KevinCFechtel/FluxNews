@@ -5,7 +5,7 @@ use html5ever::{parse_document, tendril::TendrilSink};
 use crate::article_content;
 use crate::html_dom::{Dom, Handle, NodeData};
 
-pub const PROCESSING_VERSION: i64 = 3;
+pub const PROCESSING_VERSION: i64 = 4;
 pub const PREVIEW_LIMIT: usize = 1000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,7 +25,10 @@ const BLOCKS: &[&str] = &[
     "article",
     "aside",
     "blockquote",
+    "dd",
     "div",
+    "dl",
+    "dt",
     "figcaption",
     "figure",
     "footer",
@@ -255,6 +258,23 @@ mod tests {
             result.image_url.as_deref(),
             Some("https://x.test/image.jpg")
         );
+    }
+
+    #[test]
+    fn selected_markdown_extensions_update_preview_derivatives() {
+        let result = process(
+            "---\ntitle: hidden\n---\n\n# Visible {#ident .large}\n\n~~deleted~~\n\napple\n:   red fruit\n\n- [x] done\n\n| A | B |\n| --- | --- |\n| C | D |",
+            "https://x.test/post",
+            &[],
+        );
+
+        assert_eq!(
+            result.preview,
+            "Visible\ndeleted\napple\nred fruit\ndone\nA\nB\nC\nD"
+        );
+        assert!(!result.preview.contains("hidden"));
+        assert!(!result.preview.contains("ident"));
+        assert!(!result.preview.contains("large"));
     }
 
     #[test]

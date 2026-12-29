@@ -469,8 +469,8 @@ stale feeds; empty categories that still exist remotely remain.
 ## 9. Article data, previews, and Reader content
 
 Persist a flexible Miniflux-aligned article model. The original Miniflux
-content string (HTML, CommonMark Markdown, or plaintext) is the durable local
-source of truth for full article content. The historical `raw_html_content`
+content string (HTML, Markdown, or plaintext) is the durable local source of
+truth for full article content. The historical `raw_html_content`
 field name is retained for persistence compatibility and does not trigger a
 format conversion.
 
@@ -499,17 +499,24 @@ default**.
 
 The full Reader does not persist a second derived full-content shadow
 representation. When a Reader document is requested, the Rust Core detects
-the stored HTML, CommonMark Markdown, or plaintext and builds a semantic
-internal `ArticleDocument`. Detected Markdown is converted to transient HTML
+the stored HTML, Markdown, or plaintext and builds a semantic internal
+`ArticleDocument`. Detected Markdown is converted to transient HTML
 in memory and then uses the same semantic and content-safety pipeline as
 stored HTML. Neither normalized HTML nor Markdown is persisted as a second
 source. That document is then projected according to Reader/feed settings
 into a public `ReaderDocument` returned through UniFFI.
 
-Markdown support uses the CommonMark baseline without GFM extensions. Raw
-HTML that appears before any Markdown construct retains the established HTML
-path. If Markdown constructs appear first, the document follows the Markdown
-path and embedded raw HTML is processed by the existing HTML safety rules.
+Markdown support uses CommonMark plus only the following extensions: closed
+YAML-style (`---`) and plus-delimited (`+++`) metadata blocks, which are
+suppressed; heading attributes, which are parsed but ignored; pipe tables,
+which use the simplified row fallback below; strikethrough; definition lists;
+and task-list checked state. Unclosed metadata delimiters remain ordinary
+CommonMark content. Footnotes, math, wiki links, superscript/subscript, smart
+punctuation, GFM alert blockquotes, and other unselected extensions remain
+disabled and receive no new semantics. Raw HTML that appears before any
+Markdown construct retains the established HTML path. If Markdown constructs
+appear first, the document follows the Markdown path and embedded raw HTML is
+processed by the existing HTML safety rules.
 Plaintext without Markdown constructs remains literal. This deterministic
 order resolves mixed formats because the Miniflux content field has no
 external format flag; it does not make inherently ambiguous mixed input
@@ -522,16 +529,21 @@ The initial semantic model supports at least:
 -   Paragraph;
 -   Heading;
 -   Image, including optional alt text and an optional surrounding link;
--   List, including ordered/unordered and nested content;
+-   List, including ordered/unordered and nested content plus optional
+    read-only task-list state per item;
+-   DefinitionList, including term blocks and separate definition blocks;
 -   Quote;
 -   CodeBlock;
 -   HorizontalRule;
 -   ExternalContent fallback.
 
 Textual blocks support inline semantics for plain text, bold, italic,
-inline code, and links. Images inside headings are preserved as adjacent
-`Image` blocks and mark the content as simplified because V1 headings cannot
-nest image blocks.
+inline code, links, and strikethrough. Images inside headings or nested
+inline wrappers are preserved as adjacent `Image` blocks and mark the content
+as simplified when the shared model cannot preserve their original ordering.
+Task-list checkboxes are read-only native presentation: they never mutate
+article content or read state and never call a Core mutation. Ordered-list
+numbers remain visible alongside task checkboxes.
 
 Semantics belong to the Core; typography, spacing, colors, and other
 visual styling belong to the native client. Unknown container elements
@@ -540,10 +552,12 @@ Non-content elements such as scripts, styles, empty wrappers, and
 tracking content are discarded.
 
 V1 intentionally does **not** attempt browser-equivalent HTML/CSS
-rendering. Complex tables are flattened into readable semantic content
-while preserving useful text and links rather than reproducing their
-layout. Unsupported embeds may become `ExternalContent` links. Native
-tables, embedded WebViews, native video/audio embeds, syntax
+rendering. Pipe tables and complex HTML tables are flattened into readable
+semantic content: one Paragraph per row with ` | ` between cells, including
+empty-cell boundaries, while captions, useful text, links, and images are
+preserved. Cell alignment and grid layout are discarded and the content is
+marked as simplified. Unsupported embeds may become `ExternalContent` links.
+Native tables, embedded WebViews, native video/audio embeds, syntax
 highlighting, complex CSS layout, and image lightboxes are not required
 for V1.
 
@@ -594,7 +608,7 @@ rather than stacking warnings.
 ### Reader persistence and caching
 
 `ArticleDocument` and `ReaderDocument` are generated on demand from the
-stored original content (HTML, CommonMark Markdown, or plaintext) and are
+stored original content (HTML, Markdown, or plaintext) and are
 **not persisted in SQLite**. Parser improvements therefore apply
 automatically the next time an existing article is opened and do not require
 a Reader-document data migration.

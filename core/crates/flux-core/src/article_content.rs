@@ -8,7 +8,8 @@ use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, html};
 /// The first detected construct selects the format. In particular, raw HTML
 /// before any Markdown construct retains the established HTML path. This
 /// keeps existing HTML fragments containing Markdown-looking literal text
-/// stable. CommonMark extensions are deliberately not enabled.
+/// stable. Only the explicitly supported extensions are enabled; other GFM and
+/// publisher-specific extensions remain literal.
 pub(crate) fn processing_html(content: &str) -> Cow<'_, str> {
     markdown_html(content).map_or_else(|| Cow::Borrowed(content), Cow::Owned)
 }
@@ -60,8 +61,18 @@ fn first_html5_markup_offset(input: &str) -> Option<usize> {
     None
 }
 
+fn markdown_options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_HEADING_ATTRIBUTES
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
+        | Options::ENABLE_DEFINITION_LIST
+}
+
 fn markdown_html(content: &str) -> Option<String> {
-    let parser = Parser::new_ext(content, Options::empty());
+    let parser = Parser::new_ext(content, markdown_options());
     // Unused definitions emit no event of their own, but CommonMark removes
     // them from the rendered document. Their source spans participate in the
     // same format-order decision as every other Markdown construct.
@@ -196,16 +207,64 @@ mod tests {
     }
 
     #[test]
-    fn commonmark_constructs_are_converted_without_gfm_extensions() {
+    fn commonmark_constructs_are_converted() {
         let html = converted("# Heading\n\nText with **bold** and `code`.");
         assert!(html.contains("<h1>Heading</h1>"));
         assert!(html.contains("<strong>bold</strong>"));
         assert!(html.contains("<code>code</code>"));
+    }
 
-        assert_original("~~literal~~");
-        let html = converted("# Heading\n\n~~literal~~");
-        assert!(html.contains("~~literal~~"));
-        assert!(!html.contains("<del>"));
+    #[test]
+    fn selected_inline_and_block_extensions_are_converted() {
+        assert!(converted("~~literal~~").contains("<del>literal</del>"));
+
+        let table = converted("| A | B |\n| --- | --- |\n| C | D |");
+        assert!(table.contains("<table>"));
+        assert!(table.contains("<th>A</th>"));
+        assert!(table.contains("<td>C</td>"));
+
+        let definitions = converted("apple\n:   red fruit");
+        assert!(definitions.contains("<dl>"));
+        assert!(definitions.contains("<dt>apple</dt>"));
+        assert!(definitions.contains("<dd>red fruit</dd>"));
+
+        let tasks = converted("- [ ] foo\n- [x] bar");
+        assert!(tasks.contains("disabled=\"\" type=\"checkbox\""));
+        assert!(tasks.contains("checked=\"\""));
+    }
+
+    #[test]
+    fn unselected_extensions_remain_literal() {
+        let html = converted("# Heading\n\n[[wiki]] $math$ ^sup^ \"quote\" ...");
+        assert!(html.contains("[[wiki]]"));
+        assert!(html.contains("$math$"));
+        assert!(html.contains("^sup^"));
+        assert!(html.contains("\"quote\" ..."));
+        assert!(!html.contains("<sup>"));
+        assert!(!html.contains("“"));
+        assert!(!html.contains("…"));
+    }
+
+    #[test]
+    fn metadata_is_suppressed_and_heading_attributes_are_transient() {
+        for content in ["---\ntitle: example\n---\n", "+++\ntitle: example\n+++\n"] {
+            assert!(converted(content).trim().is_empty());
+        }
+        let html = converted("---\ntitle: example\n---\n\n# Body");
+        assert!(!html.contains("title: example"));
+        assert!(html.contains("<h1>Body</h1>"));
+
+        let unclosed = converted("---\ntitle: example\n");
+        assert!(unclosed.contains("<hr />"));
+        assert!(unclosed.contains("title: example"));
+        assert_original("<span>raw</span>\n\n---\ntitle: example\n---");
+
+        let heading = converted("# Title {#ident .large key=value}");
+        assert!(heading.contains("id=\"ident\""));
+        assert!(heading.contains("class=\"large\""));
+        assert!(heading.contains("key=\"value\""));
+        assert!(heading.contains(">Title</h1>"));
+        assert!(!heading.contains("{#ident"));
     }
 
     #[test]

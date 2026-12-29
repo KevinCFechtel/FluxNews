@@ -6,7 +6,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import uniffi.flux_uniffi.ArticleSummary
+import uniffi.flux_uniffi.ReaderBlock
+import uniffi.flux_uniffi.ReaderDefinitionListDefinition
+import uniffi.flux_uniffi.ReaderDefinitionListItem
 import uniffi.flux_uniffi.ReaderDocument
+import uniffi.flux_uniffi.ReaderInline
+import uniffi.flux_uniffi.ReaderListItem
 
 class AndroidArticleReaderTest {
     @Test
@@ -176,6 +181,75 @@ class AndroidArticleReaderTest {
         assertEquals(2L, store.state.value.article?.id)
         assertEquals(second, store.state.value.document)
         assertNull(store.state.value.errorMessage)
+    }
+
+    @Test
+    fun readerPlainTextIncludesNestedTaskAndDefinitionContent() {
+        val taskText = ReaderBlock.Paragraph(
+            inlines = listOf(
+                ReaderInline.Text(text = "Task "),
+                ReaderInline.Strikethrough(
+                    inlines = listOf(
+                        ReaderInline.Bold(
+                            inlines = listOf(
+                                ReaderInline.Link(
+                                    url = "https://example.test",
+                                    inlines = listOf(ReaderInline.Text(text = "label")),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val blocks = listOf(
+            ReaderBlock.ListBlock(
+                ordered = false,
+                items = listOf(
+                    ReaderListItem(
+                        blocks = listOf(taskText),
+                        taskListChecked = true,
+                    ),
+                    ReaderListItem(
+                        blocks = listOf(
+                            ReaderBlock.Paragraph(
+                                inlines = listOf(ReaderInline.Text(text = "next")),
+                            ),
+                        ),
+                        taskListChecked = false,
+                    ),
+                ),
+            ),
+            ReaderBlock.DefinitionList(
+                items = listOf(
+                    ReaderDefinitionListItem(
+                        term = listOf(
+                            ReaderBlock.Paragraph(
+                                inlines = listOf(ReaderInline.Text(text = "Term")),
+                            ),
+                        ),
+                        definitions = listOf(
+                            ReaderDefinitionListDefinition(
+                                blocks = listOf(
+                                    ReaderBlock.Paragraph(
+                                        inlines = listOf(ReaderInline.Text(text = "First")),
+                                    ),
+                                ),
+                            ),
+                            ReaderDefinitionListDefinition(
+                                blocks = listOf(
+                                    ReaderBlock.Paragraph(
+                                        inlines = listOf(ReaderInline.Text(text = "Second")),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals("Task label next Term First Second", readerBlocksPlainText(blocks))
     }
 
     private fun article(id: Long) = ArticleSummary(

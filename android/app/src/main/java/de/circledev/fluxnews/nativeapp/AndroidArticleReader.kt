@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,8 +56,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -518,13 +525,20 @@ internal fun AndroidReaderDocumentContent(
 }
 
 @Composable
-private fun ReaderBlocks(blocks: List<ReaderBlock>) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun ReaderBlocks(
+    blocks: List<ReaderBlock>,
+    modifier: Modifier = Modifier,
+    paragraphStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         blocks.forEach { block ->
             when (block) {
                 is ReaderBlock.Paragraph -> ReaderInlineText(
                     inlines = block.inlines,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = paragraphStyle,
                 )
                 is ReaderBlock.Heading -> {
                     val level = block.level.toInt()
@@ -544,16 +558,66 @@ private fun ReaderBlocks(blocks: List<ReaderBlock>) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         block.items.forEachIndexed { index, item ->
+                            val taskChecked = item.taskListChecked
                             Row(
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    if (block.ordered) "${index + 1}." else "•",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                if (block.ordered) {
+                                    Text(
+                                        "${index + 1}.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (taskChecked == null) {
+                                    if (!block.ordered) {
+                                        Text(
+                                            "•",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    Checkbox(
+                                        checked = taskChecked,
+                                        onCheckedChange = null,
+                                        modifier = Modifier.semantics {
+                                            role = Role.Checkbox
+                                            toggleableState = if (taskChecked) {
+                                                ToggleableState.On
+                                            } else {
+                                                ToggleableState.Off
+                                            }
+                                            contentDescription = readerBlocksPlainText(item.blocks)
+                                            disabled()
+                                        },
+                                        enabled = false,
+                                    )
+                                }
                                 Box(Modifier.weight(1f)) {
-                                    ReaderBlocks(item.blocks)
+                                    ReaderBlocks(
+                                        item.blocks,
+                                        paragraphStyle = paragraphStyle,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                is ReaderBlock.DefinitionList -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        block.items.forEach { item ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ReaderBlocks(
+                                    blocks = item.term,
+                                    paragraphStyle = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                                item.definitions.forEach { definition ->
+                                    ReaderBlocks(
+                                        blocks = definition.blocks,
+                                        modifier = Modifier.padding(start = 16.dp),
+                                    )
                                 }
                             }
                         }
@@ -568,7 +632,10 @@ private fun ReaderBlocks(blocks: List<ReaderBlock>) {
                                 .background(MaterialTheme.colorScheme.outlineVariant),
                         )
                         Box(Modifier.weight(1f)) {
-                            ReaderBlocks(block.blocks)
+                            ReaderBlocks(
+                                block.blocks,
+                                paragraphStyle = paragraphStyle,
+                            )
                         }
                     }
                 }
@@ -628,18 +695,19 @@ private fun ReaderInlineText(
 private fun AnnotatedString.Builder.appendReaderInlines(
     inlines: List<ReaderInline>,
     linkColor: Color,
+    textDecoration: TextDecoration? = null,
 ) {
     inlines.forEach { inline ->
         when (inline) {
             is ReaderInline.Text -> append(inline.text)
             is ReaderInline.Bold -> {
                 pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
-                appendReaderInlines(inline.inlines, linkColor)
+                appendReaderInlines(inline.inlines, linkColor, textDecoration)
                 pop()
             }
             is ReaderInline.Italic -> {
                 pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                appendReaderInlines(inline.inlines, linkColor)
+                appendReaderInlines(inline.inlines, linkColor, textDecoration)
                 pop()
             }
             is ReaderInline.Code -> {
@@ -648,20 +716,65 @@ private fun AnnotatedString.Builder.appendReaderInlines(
                 pop()
             }
             is ReaderInline.Link -> {
+                val decoration = TextDecoration.combine(
+                    listOfNotNull(textDecoration, TextDecoration.Underline),
+                )
                 pushStringAnnotation(tag = "URL", annotation = inline.url)
                 pushStyle(
                     SpanStyle(
                         color = linkColor,
-                        textDecoration = TextDecoration.Underline,
+                        textDecoration = decoration,
                     ),
                 )
-                appendReaderInlines(inline.inlines, linkColor)
+                appendReaderInlines(inline.inlines, linkColor, decoration)
                 pop()
+                pop()
+            }
+            is ReaderInline.Strikethrough -> {
+                val decoration = TextDecoration.combine(
+                    listOfNotNull(textDecoration, TextDecoration.LineThrough),
+                )
+                pushStyle(SpanStyle(textDecoration = decoration))
+                appendReaderInlines(inline.inlines, linkColor, decoration)
                 pop()
             }
         }
     }
 }
+
+internal fun readerInlinesPlainText(inlines: List<ReaderInline>): String =
+    inlines.joinToString(separator = "") { inline ->
+        when (inline) {
+            is ReaderInline.Text -> inline.text
+            is ReaderInline.Bold -> readerInlinesPlainText(inline.inlines)
+            is ReaderInline.Italic -> readerInlinesPlainText(inline.inlines)
+            is ReaderInline.Code -> inline.text
+            is ReaderInline.Link -> readerInlinesPlainText(inline.inlines)
+            is ReaderInline.Strikethrough -> readerInlinesPlainText(inline.inlines)
+        }
+    }
+
+internal fun readerBlocksPlainText(blocks: List<ReaderBlock>): String =
+    blocks.joinToString(separator = " ") { block ->
+        when (block) {
+            is ReaderBlock.Paragraph -> readerInlinesPlainText(block.inlines)
+            is ReaderBlock.Heading -> readerInlinesPlainText(block.inlines)
+            is ReaderBlock.Image -> block.alt.orEmpty()
+            is ReaderBlock.ListBlock -> block.items.joinToString(separator = " ") { item ->
+                readerBlocksPlainText(item.blocks)
+            }
+            is ReaderBlock.DefinitionList -> block.items.joinToString(separator = " ") { item ->
+                val definitions = item.definitions.joinToString(separator = " ") { definition ->
+                    readerBlocksPlainText(definition.blocks)
+                }
+                listOf(readerBlocksPlainText(item.term), definitions).joinToString(separator = " ")
+            }
+            is ReaderBlock.Quote -> readerBlocksPlainText(block.blocks)
+            is ReaderBlock.CodeBlock -> block.text
+            ReaderBlock.HorizontalRule -> ""
+            is ReaderBlock.ExternalContent -> block.label ?: block.url
+        }
+    }
 
 @Composable
 private fun ReaderImageBlock(block: ReaderBlock.Image) {
