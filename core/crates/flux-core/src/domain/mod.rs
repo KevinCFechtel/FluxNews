@@ -45,6 +45,8 @@ pub struct Article {
     pub published_at: String,
     pub is_read: bool,
     pub is_starred: bool,
+    /// Original Miniflux content string (HTML, CommonMark Markdown, or plaintext).
+    /// The historical field name is retained for persistence compatibility.
     pub raw_html_content: String,
     /// Miniflux-provided estimated reading duration in whole minutes. Zero means
     /// unavailable/unknown and is not synthesized by the Core.

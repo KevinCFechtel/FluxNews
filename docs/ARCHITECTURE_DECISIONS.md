@@ -469,14 +469,20 @@ stale feeds; empty categories that still exist remotely remain.
 ## 9. Article data, previews, and Reader content
 
 Persist a flexible Miniflux-aligned article model. The original Miniflux
-HTML content is the durable local source of truth for full article
-content.
+content string (HTML, CommonMark Markdown, or plaintext) is the durable local
+source of truth for full article content. The historical `raw_html_content`
+field name is retained for persistence compatibility and does not trigger a
+format conversion.
 
 List presentation uses separately persisted, regenerable derivatives:
 
--   cleaned text-only `preview_text` (image `alt` descriptions are deliberately
+-   cleaned text-only `preview` (image `alt` descriptions are deliberately
     excluded from the preview text);
 -   discovered preview `image_url`.
+
+Content-processing version upgrades rebuild preview text and discover new
+content images without replacing the original content or disturbing existing
+image fallbacks.
 
 Publisher-provided article tags are preserved as article metadata independently
 of the user's feed categories. Core sync, persistence, search and article-summary
@@ -491,11 +497,25 @@ default**.
 
 ### Semantic Reader document
 
-The full Reader does not persist a second Markdown/full-content shadow
-representation. When a Reader document is requested, the Rust Core
-parses the stored HTML and builds a semantic internal `ArticleDocument`.
-That document is then projected according to Reader/feed settings into a
-public `ReaderDocument` returned through UniFFI.
+The full Reader does not persist a second derived full-content shadow
+representation. When a Reader document is requested, the Rust Core detects
+the stored HTML, CommonMark Markdown, or plaintext and builds a semantic
+internal `ArticleDocument`. Detected Markdown is converted to transient HTML
+in memory and then uses the same semantic and content-safety pipeline as
+stored HTML. Neither normalized HTML nor Markdown is persisted as a second
+source. That document is then projected according to Reader/feed settings
+into a public `ReaderDocument` returned through UniFFI.
+
+Markdown support uses the CommonMark baseline without GFM extensions. Raw
+HTML that appears before any Markdown construct retains the established HTML
+path. If Markdown constructs appear first, the document follows the Markdown
+path and embedded raw HTML is processed by the existing HTML safety rules.
+Plaintext without Markdown constructs remains literal. This deterministic
+order resolves mixed formats because the Miniflux content field has no
+external format flag; it does not make inherently ambiguous mixed input
+unambiguous. At identical source offsets, CommonMark raw HTML wins. The
+supplementary HTML5 heuristic also wins ties except for an explicit CommonMark
+code block, whose indentation can align the block and its HTML-looking content.
 
 The initial semantic model supports at least:
 
@@ -509,7 +529,9 @@ The initial semantic model supports at least:
 -   ExternalContent fallback.
 
 Textual blocks support inline semantics for plain text, bold, italic,
-inline code, and links.
+inline code, and links. Images inside headings are preserved as adjacent
+`Image` blocks and mark the content as simplified because V1 headings cannot
+nest image blocks.
 
 Semantics belong to the Core; typography, spacing, colors, and other
 visual styling belong to the native client. Unknown container elements
@@ -543,11 +565,11 @@ Reader mode is a per-feed Core preference:
     reading flow.
 
 Both modes derive from the same semantic parsing pipeline rather than
-separate HTML processors.
+separate HTML or Markdown platform processors.
 
 ### Detail truncation
 
-Detail truncation is non-destructive. Complete original HTML remains
+Detail truncation is non-destructive. Complete original content remains
 stored.
 
 A global Core setting stores the actual character limit. User-facing
@@ -572,9 +594,10 @@ rather than stacking warnings.
 ### Reader persistence and caching
 
 `ArticleDocument` and `ReaderDocument` are generated on demand from the
-stored original HTML and are **not persisted in SQLite**. Parser
-improvements therefore apply automatically the next time an existing
-article is opened and do not require a Reader-document data migration.
+stored original content (HTML, CommonMark Markdown, or plaintext) and are
+**not persisted in SQLite**. Parser improvements therefore apply
+automatically the next time an existing article is opened and do not require
+a Reader-document data migration.
 
 A regenerable in-memory cache may be added later if measurement shows a
 need, but persistent Reader-document caching is not part of the data

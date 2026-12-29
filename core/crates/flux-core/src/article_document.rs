@@ -1,5 +1,6 @@
 use html5ever::{parse_document, tendril::TendrilSink};
 
+use crate::article_content;
 use crate::domain::{
     DetailRenderingMode, ReaderBlock, ReaderDocument, ReaderInline, ReaderListItem,
 };
@@ -31,8 +32,10 @@ const WRAPPERS: &[&str] = &[
     "summary",
 ];
 
-pub(crate) fn parse(html: &str, article_url: &str) -> ArticleDocument {
-    if !contains_html_markup(html) {
+pub(crate) fn parse(content: &str, article_url: &str) -> ArticleDocument {
+    let content = article_content::processing_html(content);
+    let html = content.as_ref();
+    if !article_content::contains_html_markup(html) {
         return ArticleDocument {
             blocks: text_block(html),
             has_simplified_content: false,
@@ -136,12 +139,21 @@ fn blocks_from_children(
             }
             Some(tag) if matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
                 flush_inline(&mut blocks, &mut inline);
-                push_text_block(&mut blocks, inlines(child, base));
-                if let Some(ReaderBlock::Paragraph { inlines }) = blocks.pop() {
+                let inlines = inlines(child, base);
+                if !inline_text(&inlines).trim().is_empty() {
                     blocks.push(ReaderBlock::Heading {
                         level: tag[1..].parse().unwrap_or(1),
                         inlines,
                     });
+                }
+                let images = table_images(child, base);
+                if !images.is_empty() {
+                    // Heading blocks cannot contain image blocks in the shared
+                    // semantic model. Preserve the images and expose the
+                    // simplified heading structure instead of dropping either
+                    // the images or the preceding content block.
+                    *simplified = true;
+                    blocks.extend(images);
                 }
             }
             Some("img") => {
@@ -547,48 +559,6 @@ fn text_block(text: &str) -> Vec<ReaderBlock> {
         .into_iter()
         .collect()
 }
-fn contains_html_markup(input: &str) -> bool {
-    let bytes = input.as_bytes();
-    for (index, _) in input.char_indices() {
-        if bytes[index] != b'<' {
-            continue;
-        }
-        let remainder = &input[index..];
-        if remainder.starts_with("<!--") {
-            if remainder.contains("-->") {
-                return true;
-            }
-        } else if remainder
-            .get(..9)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("<!doctype"))
-        {
-            if remainder
-                .as_bytes()
-                .get(9)
-                .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>')
-                && remainder.contains('>')
-            {
-                return true;
-            }
-        } else if let Some(tag) = remainder.strip_prefix("</") {
-            if tag.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-                && tag.find('>').is_some_and(|end| !tag[..end].contains('<'))
-            {
-                return true;
-            }
-        } else if let Some(first) = remainder.as_bytes().get(1) {
-            let after_open = &remainder[1..];
-            if first.is_ascii_alphabetic()
-                && after_open
-                    .find('>')
-                    .is_some_and(|end| !after_open[..end].contains('<'))
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
 fn text_content(node: &Handle) -> String {
     inline_text(&inlines(node, None))
 }
@@ -718,6 +688,162 @@ mod tests {
             document.blocks[7],
             ReaderBlock::ExternalContent { .. }
         ));
+    }
+
+    #[test]
+    fn commonmark_blocks_use_the_existing_semantic_model() {
+        let document = parse(
+            "# Heading\n\nParagraph.\n\n- One\n- Two\n\n> Quote\n\n```rust\nlet x = 1;\n```\n\n---\n\n![Alt](/image.jpg)",
+            "https://example.test/post",
+        );
+
+        assert_eq!(document.blocks.len(), 7);
+        assert!(matches!(
+            document.blocks[0],
+            ReaderBlock::Heading { level: 1, .. }
+        ));
+        assert!(matches!(document.blocks[1], ReaderBlock::Paragraph { .. }));
+        assert!(matches!(
+            document.blocks[2],
+            ReaderBlock::List { ordered: false, .. }
+        ));
+        assert!(matches!(document.blocks[3], ReaderBlock::Quote { .. }));
+        assert!(matches!(
+            &document.blocks[4],
+            ReaderBlock::CodeBlock { text } if text.trim() == "let x = 1;"
+        ));
+        assert!(matches!(document.blocks[5], ReaderBlock::HorizontalRule));
+        assert!(matches!(
+            &document.blocks[6],
+            ReaderBlock::Image { url, alt: Some(alt), .. }
+                if url == "https://example.test/image.jpg" && alt == "Alt"
+        ));
+    }
+
+    #[test]
+    fn empty_and_image_only_headings_preserve_surrounding_content() {
+        for content in [
+            "Before\n\n# ![Alt](/image.jpg)\n\n##\n\nAfter",
+            "<p>Before</p><h1><img src=\"/image.jpg\" alt=\"Alt\"></h1><h2></h2><p>After</p>",
+        ] {
+            let document = parse(content, "https://example.test/post");
+            assert!(document.has_simplified_content);
+            assert_eq!(document.blocks.len(), 3);
+            assert!(matches!(
+                &document.blocks[0],
+                ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "Before"
+            ));
+            assert!(matches!(
+                &document.blocks[1],
+                ReaderBlock::Image { url, alt: Some(alt), .. }
+                    if url == "https://example.test/image.jpg" && alt == "Alt"
+            ));
+            assert!(matches!(
+                &document.blocks[2],
+                ReaderBlock::Paragraph { inlines } if inline_text(inlines) == "After"
+            ));
+        }
+    }
+
+    #[test]
+    fn commonmark_inlines_links_and_autolinks_use_existing_semantics() {
+        let document = parse(
+            "Text with **bold**, *italic*, `code`, [link](/relative), and <https://example.test/autolink>.",
+            "https://example.test/post",
+        );
+        let ReaderBlock::Paragraph { inlines } = &document.blocks[0] else {
+            panic!("expected paragraph");
+        };
+
+        assert!(
+            inlines
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Bold { .. }))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Italic { .. }))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Code { text } if text == "code"))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Link { url, .. } if url == "https://example.test/relative"))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|inline| matches!(inline, ReaderInline::Link { url, .. } if url == "https://example.test/autolink"))
+        );
+    }
+
+    #[test]
+    fn commonmark_escapes_and_character_references_are_decoded() {
+        let document = parse(r"\*literal\* &amp;", "https://example.test/post");
+        assert!(matches!(
+            &document.blocks[..],
+            [ReaderBlock::Paragraph { inlines }] if inline_text(inlines) == "*literal* &"
+        ));
+    }
+
+    #[test]
+    fn commonmark_raw_html_uses_existing_content_safety_rules() {
+        let document = parse(
+            "**before** <script>alert(1)</script> <span>after</span> [bad](javascript:alert(1))",
+            "https://example.test/post",
+        );
+        let ReaderBlock::Paragraph { inlines } = &document.blocks[0] else {
+            panic!("expected paragraph");
+        };
+        let text = inline_text(inlines);
+
+        assert!(text.contains("before"));
+        assert!(text.contains("after"));
+        assert!(text.contains("bad"));
+        assert!(!text.contains("alert"));
+        assert!(inlines.iter().all(|inline| !matches!(
+            inline,
+            ReaderInline::Link { url, .. } if url.starts_with("javascript:")
+        )));
+    }
+
+    #[test]
+    fn markdown_looking_text_inside_existing_html_remains_literal() {
+        let document = parse("<p>**literal**</p>", "https://example.test/post");
+        assert!(matches!(
+            &document.blocks[..],
+            [ReaderBlock::Paragraph { inlines }]
+                if inline_text(inlines) == "**literal**"
+                    && inlines.iter().all(|inline| matches!(inline, ReaderInline::Text { .. }))
+        ));
+    }
+
+    #[test]
+    fn commonmark_uses_existing_text_only_and_truncation_projection() {
+        let content = "Read [link](/target).\n\n![Alt](/image.jpg)";
+        let text_only = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::TextOnly,
+            None,
+        );
+        assert!(matches!(
+            &text_only.blocks[..],
+            [ReaderBlock::Paragraph { inlines }]
+                if inline_text(inlines) == "Read link."
+                    && inlines.iter().all(|inline| matches!(inline, ReaderInline::Text { .. }))
+        ));
+
+        let truncated = project(
+            parse(content, "https://example.test/post"),
+            DetailRenderingMode::Rendered,
+            Some(4),
+        );
+        assert!(truncated.was_truncated);
     }
 
     #[test]

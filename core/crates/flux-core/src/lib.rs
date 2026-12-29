@@ -1,6 +1,7 @@
 //! Shared durable Flux domain core. Platform clients provide paths and secrets.
 
 pub mod article;
+mod article_content;
 mod article_document;
 mod article_thumbnail;
 pub mod config_backup;
