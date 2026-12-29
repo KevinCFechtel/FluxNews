@@ -79,10 +79,11 @@ internal object AndroidArticleListActionPolicy {
     }
 
     /**
-     * Long-press on the mark-all-read actions executes the workflow immediately without
-     * the confirmation dialog. MarkAllRead becomes ReadAndNext when a next scope exists
-     * and plain Read otherwise; MarkAllReadAndNext is ReadAndNext and unavailable without
-     * a next scope. Any other action returns null. The long press is an additional
+     * Long-press executes each mark-all-read button's OWN workflow immediately without
+     * the confirmation dialog; the button's function itself does not change. MarkAllRead
+     * always marks only the current scope (never changes scope); MarkAllReadAndNext
+     * marks the current scope and navigates to the next scope, and is unavailable
+     * without one. Any other action returns null. The long press is an additional
      * shortcut on direct action slots; the configurable actions with their confirmation
      * dialog remain the discoverable path.
      */
@@ -90,12 +91,21 @@ internal object AndroidArticleListActionPolicy {
         action: AndroidActionBarAction,
         hasNextScope: Boolean,
     ): AndroidMarkReadWorkflow? = when (action) {
-        AndroidActionBarAction.MarkAllRead ->
-            if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else AndroidMarkReadWorkflow.Read
+        AndroidActionBarAction.MarkAllRead -> AndroidMarkReadWorkflow.Read
         AndroidActionBarAction.MarkAllReadAndNext ->
             if (hasNextScope) AndroidMarkReadWorkflow.ReadAndNext else null
         else -> null
     }
+
+    /** Continue only after a real mutation and only while the originating selection is current. */
+    fun shouldContinueAfterMarkRead(
+        workflow: AndroidMarkReadWorkflow,
+        outcome: AndroidMarkReadOutcome,
+        originIsCurrent: Boolean,
+    ): Boolean =
+        workflow == AndroidMarkReadWorkflow.ReadAndNext &&
+            outcome == AndroidMarkReadOutcome.Marked &&
+            originIsCurrent
 
     fun resolvedActions(
         configuredActions: List<AndroidActionBarAction>,

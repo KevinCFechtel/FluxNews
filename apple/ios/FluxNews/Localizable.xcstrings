@@ -10348,6 +10348,47 @@
         }
       }
     },
+    "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedrückt halten in der Artikelliste markiert alle Artikel des aktuellen Bereichs als gelesen – ohne Bestätigungsdialog. Nur für direkt angezeigte Aktionen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only."
+          }
+        },
+        "gl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only."
+          }
+        },
+        "ta": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only."
+          }
+        }
+      }
+    },
     "Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.": {
       "extractionState": "manual",
       "localizations": {

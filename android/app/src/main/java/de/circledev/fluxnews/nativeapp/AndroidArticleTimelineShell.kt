@@ -50,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,6 +123,8 @@ internal fun NewsRootContent(
     onSelectionChanged: (AndroidArticleTimelineSelection) -> Unit,
 ) {
     val scope = selection.scope
+    val latestSelection = rememberUpdatedState(selection)
+    val latestSessionGeneration = rememberUpdatedState(sessionGeneration)
     val timelineState by timelineStore.state.collectAsState()
     val syncState by syncCoordinator.state.collectAsState()
     val articlePreferences by LocalAndroidArticlePreferences.current.state.collectAsState(
@@ -152,6 +155,7 @@ internal fun NewsRootContent(
         feeds = feedRefs,
         counts = feedCounts,
     )
+    val latestNextScope = rememberUpdatedState(nextScope)
     val resolvedActions = AndroidArticleListActionPolicy.resolvedActions(
         configuredActions = actionBarState.actions,
         directCapacity = if (persistentNavigation) 5 else 3,
@@ -186,10 +190,47 @@ internal fun NewsRootContent(
     val unableToOpenArticle = stringResource(R.string.audit_article_open)
     var markReadRequest by remember { mutableStateOf<AndroidPendingMarkRead?>(null) }
     var markReadRunning by remember { mutableStateOf(false) }
-    val markAllReadLongPressLabel = stringResource(
-        if (nextScope != null) R.string.audit_timeline_mark_next else R.string.audit_timeline_mark_all
-    )
+    // Do not drop input because the collected Compose snapshot is one handoff behind.
+    // The callback validates the live store origin before any query or mutation.
+    val markReadActionsEnabled = !markReadRunning
+    // MarkAllRead long-press never continues to a next scope, so its accessibility
+    // label is always the plain mark-all-read description.
+    val markAllReadLongPressLabel = stringResource(R.string.audit_timeline_mark_all)
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // A confirmation belongs to the selection that opened it. Do not leave a
+    // stale dialog alive across a scope/filter/sort transition (including A->B->A).
+    LaunchedEffect(selection) {
+        markReadRequest = null
+    }
+
+    fun liveMarkReadOrigin(): AndroidMarkReadOrigin? {
+        val visibleSessionGeneration = latestSessionGeneration.value ?: return null
+        val visibleSelection = latestSelection.value
+        val origin = timelineStore.state.value
+        val originSelection = origin.selection ?: return null
+        if (
+            origin.sessionGeneration != visibleSessionGeneration ||
+            originSelection != visibleSelection
+        ) {
+            return null
+        }
+        return AndroidMarkReadOrigin(
+            selection = originSelection,
+            generation = origin.queryGeneration,
+        )
+    }
+
+    fun currentMarkReadOrigin(): AndroidMarkReadOrigin? =
+        if (markReadRunning) null else liveMarkReadOrigin()
+
+    fun isMarkReadOriginCurrent(
+        originSelection: AndroidArticleTimelineSelection,
+        originGeneration: Long,
+    ): Boolean {
+        val origin = liveMarkReadOrigin() ?: return false
+        return origin.selection == originSelection && origin.generation == originGeneration
+    }
 
     fun openReader(article: uniffi.flux_uniffi.ArticleSummary) {
         readerStore.open(article, AndroidReaderSource.Timeline)
@@ -249,20 +290,21 @@ internal fun NewsRootContent(
             AndroidActionBarAction.ListeningList -> onListeningList()
             AndroidActionBarAction.Settings -> onSettings()
             AndroidActionBarAction.MarkAllRead -> {
-                if (!markReadRunning) {
-                    markReadRequest = AndroidPendingMarkRead(
-                        workflow = AndroidMarkReadWorkflow.Read,
-                        nextScope = null,
-                    )
-                }
+                val origin = currentMarkReadOrigin() ?: return
+                markReadRequest = AndroidPendingMarkRead(
+                    workflow = AndroidMarkReadWorkflow.Read,
+                    selection = origin.selection,
+                    generation = origin.generation,
+                )
             }
             AndroidActionBarAction.MarkAllReadAndNext -> {
-                if (!markReadRunning && nextScope != null) {
-                    markReadRequest = AndroidPendingMarkRead(
-                        workflow = AndroidMarkReadWorkflow.ReadAndNext,
-                        nextScope = nextScope,
-                    )
-                }
+                if (latestNextScope.value == null) return
+                val origin = currentMarkReadOrigin() ?: return
+                markReadRequest = AndroidPendingMarkRead(
+                    workflow = AndroidMarkReadWorkflow.ReadAndNext,
+                    selection = origin.selection,
+                    generation = origin.generation,
+                )
             }
             AndroidActionBarAction.FilterAndSort,
             AndroidActionBarAction.ToggleReadFilter,
@@ -271,31 +313,75 @@ internal fun NewsRootContent(
         }
     }
 
-    fun executeMarkReadWorkflow(workflow: AndroidMarkReadWorkflow, targetNextScope: AndroidNewsScope?) {
-        if (markReadRunning) return
+    fun executeMarkReadWorkflow(
+        workflow: AndroidMarkReadWorkflow,
+        targetNextScope: AndroidNewsScope?,
+        originSelection: AndroidArticleTimelineSelection,
+        originGeneration: Long,
+    ) {
+        if (markReadRunning || !isMarkReadOriginCurrent(originSelection, originGeneration)) return
+        if (
+            workflow == AndroidMarkReadWorkflow.ReadAndNext &&
+            (targetNextScope == null || latestNextScope.value != targetNextScope)
+        ) {
+            return
+        }
         markReadRunning = true
         actionScope.launch {
-            val succeeded = timelineStore.markCurrentScopeAsRead(
-                reloadCurrentScope = workflow == AndroidMarkReadWorkflow.Read,
-            )
-            if (
-                succeeded &&
-                workflow == AndroidMarkReadWorkflow.ReadAndNext &&
-                targetNextScope != null
-            ) {
-                onSelectionChanged(selection.selectingScope(targetNextScope))
+            try {
+                // The navigation projection can refresh independently of the timeline.
+                // Abort before querying if the captured target is no longer current.
+                if (
+                    workflow == AndroidMarkReadWorkflow.ReadAndNext &&
+                    latestNextScope.value != targetNextScope
+                ) {
+                    return@launch
+                }
+                // markReadRunning is intentionally true here; validate the live origin
+                // without applying the UI single-flight guard a second time.
+                if (!isMarkReadOriginCurrent(originSelection, originGeneration)) return@launch
+                val outcome = timelineStore.markCurrentScopeAsRead(
+                    reloadCurrentScope = workflow == AndroidMarkReadWorkflow.Read,
+                    expectedSelection = originSelection,
+                    expectedGeneration = originGeneration,
+                )
+                // The target is intentionally captured before mutation. Read events can
+                // refresh counts/Hide Empty afterwards; that must not cancel a valid Continue.
+                val originIsCurrent =
+                    latestSelection.value == originSelection &&
+                        timelineStore.state.value.selection == originSelection &&
+                        timelineStore.state.value.queryGeneration == originGeneration
+                if (
+                    targetNextScope != null &&
+                    AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                        workflow = workflow,
+                        outcome = outcome,
+                        originIsCurrent = originIsCurrent,
+                    )
+                ) {
+                    onSelectionChanged(originSelection.selectingScope(targetNextScope))
+                }
+            } finally {
+                // A failed/cancelled handoff must not leave every mark action disabled.
+                markReadRunning = false
             }
-            markReadRunning = false
         }
     }
 
     fun executeActionLongPress(action: AndroidActionBarAction) {
-        if (markReadRequest != null) return
+        if (markReadRequest != null || markReadRunning) return
+        val origin = currentMarkReadOrigin() ?: return
+        val targetNextScope = latestNextScope.value
         val workflow = AndroidArticleListActionPolicy.longPressWorkflow(
             action = action,
-            hasNextScope = nextScope != null,
+            hasNextScope = targetNextScope != null,
         ) ?: return
-        executeMarkReadWorkflow(workflow = workflow, targetNextScope = nextScope)
+        executeMarkReadWorkflow(
+            workflow = workflow,
+            targetNextScope = targetNextScope,
+            originSelection = origin.selection,
+            originGeneration = origin.generation,
+        )
     }
 
     val layoutDirection = LocalLayoutDirection.current
@@ -362,6 +448,7 @@ internal fun NewsRootContent(
                                     syncState = syncState,
                                     syncSuccessVisible = syncSuccessVisible,
                                     actionsEnabled = !markReadRunning,
+                                    markReadActionsEnabled = markReadActionsEnabled,
                                     scale = actionCapsuleScale,
                                     onRequestManualSync = {
                                         syncCoordinator.requestSync(SyncReason.MANUAL)
@@ -417,6 +504,7 @@ internal fun NewsRootContent(
                                         syncState = syncState,
                                         syncSuccessVisible = syncSuccessVisible,
                                         actionsEnabled = !markReadRunning,
+                                        markReadActionsEnabled = markReadActionsEnabled,
                                         scale = actionCapsuleScale,
                                         onRequestManualSync = {
                                             syncCoordinator.requestSync(SyncReason.MANUAL)
@@ -463,6 +551,7 @@ internal fun NewsRootContent(
                                         syncState = syncState,
                                         syncSuccessVisible = syncSuccessVisible,
                                         actionsEnabled = !markReadRunning,
+                                        markReadActionsEnabled = markReadActionsEnabled,
                                         scale = actionCapsuleScale,
                                         onRequestManualSync = {
                                             syncCoordinator.requestSync(SyncReason.MANUAL)
@@ -545,6 +634,7 @@ internal fun NewsRootContent(
                         syncState = syncState,
                         syncSuccessVisible = syncSuccessVisible,
                         actionsEnabled = !markReadRunning,
+                        markReadActionsEnabled = markReadActionsEnabled,
                         scale = actionCapsuleScale,
                         onRequestManualSync = {
                             syncCoordinator.requestSync(SyncReason.MANUAL)
@@ -564,6 +654,7 @@ internal fun NewsRootContent(
                     syncState = syncState,
                     syncSuccessVisible = syncSuccessVisible,
                     actionsEnabled = !markReadRunning,
+                    markReadActionsEnabled = markReadActionsEnabled,
                     scale = actionCapsuleScale,
                     onRequestManualSync = {
                         syncCoordinator.requestSync(SyncReason.MANUAL)
@@ -627,16 +718,35 @@ internal fun NewsRootContent(
             AndroidMarkReadWorkflow.Read -> stringResource(R.string.audit_timeline_mark_all)
             AndroidMarkReadWorkflow.ReadAndNext -> stringResource(R.string.audit_timeline_mark_next)
         }
+        // Re-resolve the target at confirmation; navigation projections refresh
+        // independently of the timeline generation captured when the dialog opened.
+        val targetNextScope = if (request.workflow == AndroidMarkReadWorkflow.ReadAndNext) {
+            nextScope
+        } else {
+            null
+        }
+        val confirmationOrigin = currentMarkReadOrigin()
+        val confirmationOriginMatches =
+            confirmationOrigin != null &&
+                confirmationOrigin.selection == request.selection &&
+                confirmationOrigin.generation == request.generation
         AlertDialog(
             onDismissRequest = { if (!markReadRunning) markReadRequest = null },
             title = { Text(title) },
             text = { Text(stringResource(R.string.timeline_mark_all_description)) },
             confirmButton = {
                 TextButton(
-                    enabled = !markReadRunning,
+                    enabled = markReadActionsEnabled &&
+                        confirmationOriginMatches &&
+                        (request.workflow == AndroidMarkReadWorkflow.Read || targetNextScope != null),
                     onClick = {
                         markReadRequest = null
-                        executeMarkReadWorkflow(request.workflow, request.nextScope)
+                        executeMarkReadWorkflow(
+                            request.workflow,
+                            targetNextScope,
+                            request.selection,
+                            request.generation,
+                        )
                     },
                 ) {
                     Text(title, color = MaterialTheme.colorScheme.error)
@@ -654,9 +764,15 @@ internal fun NewsRootContent(
     }
 }
 
+private data class AndroidMarkReadOrigin(
+    val selection: AndroidArticleTimelineSelection,
+    val generation: Long,
+)
+
 private data class AndroidPendingMarkRead(
     val workflow: AndroidMarkReadWorkflow,
-    val nextScope: AndroidNewsScope?,
+    val selection: AndroidArticleTimelineSelection,
+    val generation: Long,
 )
 
 @Composable
@@ -667,6 +783,7 @@ private fun AndroidArticleActionCapsule(
     syncState: AndroidSyncCoordinator.State,
     syncSuccessVisible: Boolean,
     actionsEnabled: Boolean,
+    markReadActionsEnabled: Boolean,
     scale: Float,
     onRequestManualSync: () -> Boolean,
     onCancelManualSync: () -> Boolean,
@@ -778,15 +895,19 @@ private fun AndroidArticleActionCapsule(
                                 .minimumInteractiveComponentSize()
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(label = longPressLabel) {
-                                            onActionLongPress(action)
-                                            true
-                                        },
-                                    )
+                                    customActions = if (markReadActionsEnabled) {
+                                        listOf(
+                                            CustomAccessibilityAction(label = longPressLabel) {
+                                                onActionLongPress(action)
+                                                true
+                                            },
+                                        )
+                                    } else {
+                                        emptyList()
+                                    }
                                 }
                                 .combinedClickable(
-                                    enabled = actionsEnabled,
+                                    enabled = actionsEnabled && markReadActionsEnabled,
                                     onClick = { perform(action) },
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -799,7 +920,7 @@ private fun AndroidArticleActionCapsule(
                                 painter = painterResource(articleListActionIcon(action, selection)),
                                 contentDescription = articleListActionContentDescription(action, selection),
                                 modifier = Modifier.size(iconSize),
-                                tint = if (actionsEnabled) {
+                                tint = if (actionsEnabled && markReadActionsEnabled) {
                                     contentColor
                                 } else {
                                     // Material 3 disabled emphasis (ContentAlpha.disabled equivalent)
@@ -847,6 +968,10 @@ private fun AndroidArticleActionCapsule(
                         } else {
                             resolvedActions.overflow.forEach { action ->
                                 DropdownMenuItem(
+                                    enabled = actionsEnabled &&
+                                        ((action != AndroidActionBarAction.MarkAllRead &&
+                                            action != AndroidActionBarAction.MarkAllReadAndNext) ||
+                                            markReadActionsEnabled),
                                     leadingIcon = {
                                         Icon(
                                             painter = painterResource(articleListActionIcon(action, selection)),

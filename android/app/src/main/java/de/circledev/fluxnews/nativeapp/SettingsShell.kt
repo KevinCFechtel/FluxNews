@@ -280,8 +280,15 @@ Text(stringResource(R.string.settings_action_bar_explanation), color = MaterialT
                 ) {
                     // Discoverability for the long-press shortcut (issue #251): the gesture
                     // only exists on directly presented action slots, not in the More overflow.
+                    // Each button keeps its own function; the long press only skips the dialog.
                     Text(
-                        stringResource(R.string.settings_action_mark_all_long_press_hint),
+                        stringResource(
+                            if (action == AndroidActionBarAction.MarkAllRead) {
+                                R.string.settings_action_mark_read_long_press_hint
+                            } else {
+                                R.string.settings_action_mark_all_long_press_hint
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 6.dp),

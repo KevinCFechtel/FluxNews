@@ -8,9 +8,9 @@ import org.junit.Test
 
 class AndroidActionBarPreferencesTest {
     @Test
-    fun longPressWorkflowCoversBothMarkAllReadActions() {
+    fun longPressWorkflowKeepsEachButtonsOwnFunction() {
         assertEquals(
-            AndroidMarkReadWorkflow.ReadAndNext,
+            AndroidMarkReadWorkflow.Read,
             AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.MarkAllRead, hasNextScope = true),
         )
         assertEquals(
@@ -26,6 +26,45 @@ class AndroidActionBarPreferencesTest {
         )
         assertNull(
             AndroidArticleListActionPolicy.longPressWorkflow(AndroidActionBarAction.Search, hasNextScope = true),
+        )
+    }
+
+    @Test
+    fun continueRequiresActualMutationAndCurrentOrigin() {
+        assertTrue(
+            AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow = AndroidMarkReadWorkflow.ReadAndNext,
+                outcome = AndroidMarkReadOutcome.Marked,
+                originIsCurrent = true,
+            ),
+        )
+        assertFalse(
+            AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow = AndroidMarkReadWorkflow.ReadAndNext,
+                outcome = AndroidMarkReadOutcome.NoUnreadArticles,
+                originIsCurrent = true,
+            ),
+        )
+        assertFalse(
+            AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow = AndroidMarkReadWorkflow.ReadAndNext,
+                outcome = AndroidMarkReadOutcome.Failed,
+                originIsCurrent = true,
+            ),
+        )
+        assertFalse(
+            AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow = AndroidMarkReadWorkflow.Read,
+                outcome = AndroidMarkReadOutcome.Marked,
+                originIsCurrent = true,
+            ),
+        )
+        assertFalse(
+            AndroidArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow = AndroidMarkReadWorkflow.ReadAndNext,
+                outcome = AndroidMarkReadOutcome.Marked,
+                originIsCurrent = false,
+            ),
         )
     }
 

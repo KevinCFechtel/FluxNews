@@ -43,6 +43,13 @@ internal enum class AndroidMarkReadWorkflow {
     ReadAndNext,
 }
 
+/** Distinguishes an actual bulk mutation from an empty scope and a failed/stale operation. */
+internal enum class AndroidMarkReadOutcome {
+    Marked,
+    NoUnreadArticles,
+    Failed,
+}
+
 internal enum class AndroidArticleRowLayoutVariant {
     Compact,
     VisualTextOnly,

@@ -1983,9 +1983,16 @@ struct ContentView: View {
     }
 
     private func performMarkReadWorkflow(_ workflow: IOSMarkReadWorkflow) {
-        let target = workflow == .readAndNext ? nextScope : nil
-        newsreaderStore.markCurrentScopeAsRead { succeeded in
-            guard succeeded, let target else { return }
+        let origin = newsreaderStore.scope
+        let target = nextScope
+        newsreaderStore.markCurrentScopeAsRead { outcome in
+            let originIsCurrent = newsreaderStore.scope == origin
+            guard let target else { return }
+            guard IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: workflow,
+                outcome: outcome,
+                originIsCurrent: originIsCurrent
+            ) else { return }
             newsreaderStore.select(target)
         }
     }
@@ -2075,6 +2082,18 @@ extension ContentView {
 }
 
 @MainActor
+private func resolvedLegacyArticleListActionSymbol(
+    _ symbolName: String,
+    configuration: UIImage.SymbolConfiguration
+) -> UIImage? {
+    if let symbol = UIImage(systemName: symbolName, withConfiguration: configuration) {
+        return symbol
+    }
+    guard symbolName == "arrow.right.circle" else { return nil }
+    return UIImage(systemName: "arrow.right", withConfiguration: configuration)
+}
+
+@MainActor
 func articleListActionIcon(
     _ symbolName: String,
     layout: IOSArticleListActionLabelLayout
@@ -2086,7 +2105,10 @@ func articleListActionIcon(
                 weight: .regular,
                 scale: .medium
             )
-            if let symbol = UIImage(systemName: symbolName, withConfiguration: configuration) {
+            if let symbol = resolvedLegacyArticleListActionSymbol(
+                symbolName,
+                configuration: configuration
+            ) {
                 // Use the configured image dimensions so the toolbar's font
                 // and symbol scale cannot enlarge the glyph.
                 Image(uiImage: symbol)
@@ -2098,6 +2120,8 @@ func articleListActionIcon(
                         height: min(symbol.size.height, layout.iconFrameSize)
                     )
             }
+        } else if symbolName == "arrow.right.circle", UIImage(systemName: symbolName) == nil {
+            Image(systemName: "arrow.right")
         } else {
             Image(systemName: symbolName)
         }

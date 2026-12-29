@@ -54,7 +54,7 @@ enum IOSBottomAction: String, CaseIterable, Equatable, Hashable, Identifiable {
         case .toggleSortOrder: "arrow.up.arrow.down.circle"
         case .search: "magnifyingglass"
         case .markAllRead: "checkmark.circle"
-        case .markAllReadAndNext: "forward.end.circle"
+        case .markAllReadAndNext: "arrow.right.circle"
         case .listeningList: "headphones"
         case .nowPlaying: "play.circle"
         case .settings: "gearshape"
@@ -73,6 +73,12 @@ enum IOSMarkReadWorkflow: Equatable {
     case readAndNext
 }
 
+enum IOSMarkReadOutcome: Equatable {
+    case marked
+    case noUnreadArticles
+    case failed
+}
+
 enum IOSArticleListActionPolicy {
     static func normalizedConfiguredActions(from persistedIDs: [String]?) -> [IOSBottomAction] {
         guard let persistedIDs else {
@@ -89,21 +95,31 @@ enum IOSArticleListActionPolicy {
         }
     }
 
-    /// Long-press on the mark-all-read actions executes the workflow immediately without
-    /// the confirmation dialog. markAllRead becomes readAndNext when a next scope exists
-    /// and plain read otherwise; markAllReadAndNext is readAndNext and unavailable without
-    /// a next scope. Any other action returns nil. The long press is an additional shortcut
-    /// on direct action slots; the configurable actions with their confirmation dialog
-    /// remain the discoverable path.
+    /// Long-press executes each mark-all-read button's OWN workflow immediately without
+    /// the confirmation dialog; the button's function itself does not change. markAllRead
+    /// always marks only the current scope (never changes scope); markAllReadAndNext marks
+    /// the current scope and navigates to the next scope, and is unavailable without one.
+    /// Any other action returns nil. The long press is an additional shortcut on direct
+    /// action slots; the configurable actions with their confirmation dialog remain the
+    /// discoverable path.
     static func longPressWorkflow(for action: IOSBottomAction, hasNextScope: Bool) -> IOSMarkReadWorkflow? {
         switch action {
         case .markAllRead:
-            return hasNextScope ? .readAndNext : .read
+            return .read
         case .markAllReadAndNext:
             return hasNextScope ? .readAndNext : nil
         default:
             return nil
         }
+    }
+
+    /// Continue only after a real mutation and only while the originating scope is current.
+    static func shouldContinueAfterMarkRead(
+        workflow: IOSMarkReadWorkflow,
+        outcome: IOSMarkReadOutcome,
+        originIsCurrent: Bool
+    ) -> Bool {
+        workflow == .readAndNext && outcome == .marked && originIsCurrent
     }
 
     static func isAvailable(
