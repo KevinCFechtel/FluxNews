@@ -507,10 +507,10 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
     }
 
-    func testLongPressWorkflowCoversBothMarkAllReadActions() {
+    func testLongPressWorkflowKeepsEachButtonsOwnFunction() {
         XCTAssertEqual(
             IOSArticleListActionPolicy.longPressWorkflow(for: .markAllRead, hasNextScope: true),
-            .readAndNext
+            .read
         )
         XCTAssertEqual(
             IOSArticleListActionPolicy.longPressWorkflow(for: .markAllRead, hasNextScope: false),
@@ -525,6 +525,44 @@ final class NewsreaderPresentationTests: XCTestCase {
         )
         XCTAssertNil(
             IOSArticleListActionPolicy.longPressWorkflow(for: .search, hasNextScope: true)
+        )
+    }
+
+    func testContinueRequiresActualMutationAndCurrentOrigin() {
+        XCTAssertTrue(
+            IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: .readAndNext,
+                outcome: .marked,
+                originIsCurrent: true
+            )
+        )
+        XCTAssertFalse(
+            IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: .readAndNext,
+                outcome: .noUnreadArticles,
+                originIsCurrent: true
+            )
+        )
+        XCTAssertFalse(
+            IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: .readAndNext,
+                outcome: .failed,
+                originIsCurrent: true
+            )
+        )
+        XCTAssertFalse(
+            IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: .read,
+                outcome: .marked,
+                originIsCurrent: true
+            )
+        )
+        XCTAssertFalse(
+            IOSArticleListActionPolicy.shouldContinueAfterMarkRead(
+                workflow: .readAndNext,
+                outcome: .marked,
+                originIsCurrent: false
+            )
         )
     }
 
@@ -1370,6 +1408,7 @@ final class NewsreaderPresentationTests: XCTestCase {
         let symbols = [
             IOSSyncButtonPresentation.symbolName(for: .idle),
             IOSBottomAction.filterAndSort.symbolName,
+            IOSBottomAction.markAllReadAndNext.symbolName,
             IOSBottomAction.more.symbolName,
         ]
         for symbol in symbols {

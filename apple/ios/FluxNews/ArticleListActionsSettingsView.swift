@@ -30,12 +30,19 @@ struct ArticleListActionsSettingsView: View {
                 ForEach(preferences.actions) { action in
                     if action == .markAllRead || action == .markAllReadAndNext {
                         // Discoverability for the long-press shortcut (issue #251): the
-                        // gesture only exists on directly presented action slots.
+                        // gesture only exists on directly presented action slots. Each
+                        // button keeps its own function; the long press only skips the dialog.
                         VStack(alignment: .leading, spacing: 4) {
                             Label(action.settingsTitle, systemImage: action.symbolName)
-                            Text("Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if action == .markAllRead {
+                                Text("Long press in the article list marks all as read in the current scope without a confirmation dialog. Directly shown actions only.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Long press in the article list marks all as read without a confirmation dialog and continues to the next feed or category when one exists. Directly shown actions only.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     } else {
                         Label(action.settingsTitle, systemImage: action.symbolName)

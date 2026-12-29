@@ -690,18 +690,30 @@ internal class AndroidArticleTimelineStore private constructor(
         return false
     }
 
-    suspend fun markCurrentScopeAsRead(reloadCurrentScope: Boolean = true): Boolean {
+    suspend fun markCurrentScopeAsRead(
+        reloadCurrentScope: Boolean = true,
+        expectedSelection: AndroidArticleTimelineSelection? = null,
+        expectedGeneration: Long? = null,
+    ): AndroidMarkReadOutcome {
         val current = mutableState.value
-        val selection = current.selection ?: return false
+        val selection = current.selection ?: return AndroidMarkReadOutcome.Failed
+        // The shell can be one composition ahead of the store after a scope change.
+        // Never let that transition turn a visible Category/Feed action into an All query.
+        if (expectedSelection != null && selection != expectedSelection) {
+            return AndroidMarkReadOutcome.Failed
+        }
+        if (expectedGeneration != null && current.queryGeneration != expectedGeneration) {
+            return AndroidMarkReadOutcome.Failed
+        }
         if (
             selection.scope != AndroidNewsScope.All &&
             selection.scope !is AndroidNewsScope.Category &&
             selection.scope !is AndroidNewsScope.Feed
         ) {
-            return false
+            return AndroidMarkReadOutcome.Failed
         }
-        val sessionGeneration = current.sessionGeneration ?: return false
-        if (activeSessionGeneration() != sessionGeneration) return false
+        val sessionGeneration = current.sessionGeneration ?: return AndroidMarkReadOutcome.Failed
+        if (activeSessionGeneration() != sessionGeneration) return AndroidMarkReadOutcome.Failed
         val generation = current.queryGeneration
 
         val ids = try {
@@ -710,10 +722,11 @@ internal class AndroidArticleTimelineStore private constructor(
             if (owns(generation, selection, sessionGeneration)) {
                 mutableActionMessages.emit("Unread articles could not be loaded.")
             }
-            return false
+            return AndroidMarkReadOutcome.Failed
         }
-        if (!owns(generation, selection, sessionGeneration)) return false
-        if (ids.isEmpty()) return true
+        if (!owns(generation, selection, sessionGeneration)) return AndroidMarkReadOutcome.Failed
+        // No bulk mutation took place. In particular, this must not authorize & Next.
+        if (ids.isEmpty()) return AndroidMarkReadOutcome.NoUnreadArticles
 
         expectedBulkReadEventIds.addAll(ids)
         val mutation = runCatching {
@@ -724,11 +737,11 @@ internal class AndroidArticleTimelineStore private constructor(
         if (mutation.isFailure) {
             expectedBulkReadEventIds.removeAll(ids.toSet())
         }
-        if (!owns(generation, selection, sessionGeneration)) return false
+        if (!owns(generation, selection, sessionGeneration)) return AndroidMarkReadOutcome.Failed
 
         if (mutation.isFailure) {
             mutableActionMessages.emit("Articles could not be marked as read.")
-            return false
+            return AndroidMarkReadOutcome.Failed
         }
 
         if (reloadCurrentScope) {
@@ -737,7 +750,7 @@ internal class AndroidArticleTimelineStore private constructor(
         }
         mutableFeedback.tryEmit(AndroidTimelineHaptic.Confirmation)
         mutableActionMessages.emit("All unread articles in this scope were marked as read.")
-        return true
+        return AndroidMarkReadOutcome.Marked
     }
 
     suspend fun resolveMinifluxEntryUrl(articleId: Long): String? {

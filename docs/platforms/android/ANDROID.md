@@ -750,20 +750,33 @@ Issue #251 requested the Flutter FAB long-press behavior. Current contract
 addition on top of the shared mobile semantics:
 
 - a long press on the directly presented `Mark All as Read` or
-  `Mark All as Read & Next` action executes the mark-read workflow immediately
-  without the destructive confirmation dialog: on `Mark All as Read` as
-  `Mark All as Read & Next` when a next scope exists and plain `Mark All as Read`
-  otherwise (All News/Starred never invent a next target); on
-  `Mark All as Read & Next` always as that workflow;
+  `Mark All as Read & Next` action executes that button's own workflow
+  immediately without the destructive confirmation dialog; the long press only
+  skips the dialog and never changes what the button does: `Mark All as Read`
+  marks only the current scope and never changes scope (no next-scope jump),
+  `Mark All as Read & Next` marks the current scope and navigates to the next
+  scope; an unread-free scope is a no-op and never continues;
 - the gesture uses `combinedClickable` plus `LongPress` haptic feedback on
   direct action slots only; overflow `DropdownMenu` items cannot offer it;
-- TalkBack receives the same function as a custom accessibility action labeled
-  with the existing Mark All as Read / Mark All as Read and Continue strings;
+- mark actions are not disabled by a potentially stale collected Compose
+  snapshot; the Timeline selection effect runs independently of article-preference
+  loading and publishes the new store origin before suspending scroll/page work;
+  at callback and dialog confirmation the live store origin is matched against
+  the visible selection/session, and the origin selection and query generation
+  are checked before querying, writing and Continue navigation; the dialog
+  re-resolves its Next target at confirmation, and the captured target is checked
+  before mutation (post-mutation count/Hide Empty refreshes do not cancel the
+  intentionally precomputed Continue); the running guard is released in `finally` so a failed
+  or cancelled handoff cannot leave the controls disabled;
+- TalkBack receives the same per-button function as a custom accessibility
+  action labeled with the existing Mark All as Read / Mark All as Read and
+  Continue strings;
 - the configurable `MarkAllReadAndNext` action and its confirmation dialog
   remain unchanged as the discoverable path;
-- the Action Bar settings screen shows the long-press hint at the configured
-  `Mark All as Read` and `Mark All as Read & Next` options (new
-  `settings_action_mark_all_long_press_hint` source string);
+- the Action Bar settings screen shows a per-button long-press hint at the
+  configured `Mark All as Read` and `Mark All as Read & Next` options
+  (`settings_action_mark_read_long_press_hint` for the scope-only button and
+  `settings_action_mark_all_long_press_hint` for the continue button);
 - the E4-C milestone wording "Mark All actions use an explicit destructive
   confirmation" remains true for tap activation; the long-press shortcut is the
   deliberate exception.
@@ -802,11 +815,11 @@ Implemented on 3 October 2026:
 - the persisted semantic Article List configuration is now productive in the Android top bar: fixed Sync, configured direct slots and the always-reachable More overflow share the E4-A availability policy;
 - Filter/Sort, Search, Listening List and Settings actions route through their existing native destinations/presentation paths, while Mark All actions use an explicit destructive confirmation;
 - Mark All as Read queries the Core for the exact unread IDs in the current All/Category/Feed scope using `Unread + StarredFilter.All + NewestFirst + limit=0`, then passes exactly those IDs to `setReadStateBulk`;
-- Mark All as Read & Next computes its target from the current visible navigation order before mutation, performs no wrap-around, and navigates only after the bulk mutation succeeds;
+- Mark All as Read & Next computes its target from the current visible navigation order before mutation, performs no wrap-around, and navigates only after at least one unread ID was marked and the originating selection is still current; zero unread IDs produce `NoUnreadArticles` and no navigation;
 - visible-feed order respects Hide Empty navigation semantics, including category grouping and orphan-feed placement; Category & Next likewise skips categories hidden by the current visible navigation projection;
-- successful plain Mark All reloads the current Timeline at its natural start; Mark All & Next avoids reloading the old scope and lets the successful scope transition perform the next Timeline reset; both emit one confirmation while per-article Core events are suppressed from producing an N-event haptic/reload burst;
-- stale selection/session completions cannot trigger a bulk write, a Timeline replacement or an `& Next` navigation;
-- focused JVM tests cover Manual-only cancellation, next-scope ordering/no-wrap behavior, the exact Mark-All query, exact bulk IDs, failure behavior and stale-selection suppression;
+- successful non-empty plain Mark All reloads the current Timeline at its natural start; Mark All & Next avoids reloading the old scope and lets the successful scope transition perform the next Timeline reset; both emit one confirmation while per-article Core events are suppressed from producing an N-event haptic/reload burst; an unread-free scope emits no confirmation and does not reload;
+- stale selection/session completions cannot trigger a bulk write, a Timeline replacement or an `& Next` navigation; the shell passes the visible origin selection and query generation into the store so a composition-ahead Category/Feed cannot execute against an older All selection;
+- focused JVM tests cover Manual-only cancellation, next-scope ordering/no-wrap behavior, the exact Mark-All query, exact bulk IDs, empty-scope no-op behavior, origin selection/generation mismatch rejection, failure behavior and stale-selection suppression;
 - no Core/UniFFI API change was required.
 
 ### E4-D — Reader overlay, normal article routing and remote Search

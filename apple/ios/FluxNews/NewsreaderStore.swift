@@ -960,10 +960,10 @@ private struct IOSPendingScrolloverUndoPresentation {
     }
     func setStarred(_ article: ArticleSummary, starred: Bool) { setStarred(articleIDs: [article.id], starred: starred) }
 
-    func markCurrentScopeAsRead(completion: @escaping (Bool) -> Void = { _ in }) {
+    func markCurrentScopeAsRead(completion: @escaping (IOSMarkReadOutcome) -> Void = { _ in }) {
         guard case .all = scope else {
             guard case .category = scope else {
-                guard case .feed = scope else { return }
+                guard case .feed = scope else { completion(.failed); return }
                 markCurrentScopeArticlesRead(completion: completion)
                 return
             }
@@ -1970,38 +1970,71 @@ private struct IOSPendingScrolloverUndoPresentation {
 
     private var unconfiguredError: IOSCoreError { .notConfigured }
 
-    private func markCurrentScopeArticlesRead(completion: @escaping (Bool) -> Void) {
-        guard let core else { completion(false); return }
-        let scope = scope
-        let query = ArticleQuery(scope: query(scope: scope).scope, readFilter: .unread, starredFilter: .all, sort: .newestFirst, limit: 0, cursor: nil)
+    private func markCurrentScopeArticlesRead(completion: @escaping (IOSMarkReadOutcome) -> Void) {
+        guard let core else { completion(.failed); return }
+        let originScope = scope
+        let session = readLifecycle.session
+        let originGeneration = readLifecycle.articleGeneration
+        let query = ArticleQuery(scope: query(scope: originScope).scope, readFilter: .unread, starredFilter: .all, sort: .newestFirst, limit: 0, cursor: nil)
         let sessionCoordinator = coreSessionExecutionCoordinator
         Task { [weak self, core, sessionCoordinator] in
             guard let result = await sessionCoordinator.responsiveResult(
                 for: core,
                 { try core.queryArticles(query: query).map(\.id) }
-            ) else { return }
-            guard let self else { return }
+            ) else { completion(.failed); return }
+            guard let self else { completion(.failed); return }
+            // Do not write or publish into a scope/session that superseded the request.
+            guard self.core === core,
+                  self.readLifecycle.session == session,
+                  self.readLifecycle.articleGeneration == originGeneration,
+                  self.scope == originScope
+            else {
+                completion(.failed)
+                return
+            }
             switch result {
             case let .success(ids):
-                guard !ids.isEmpty else { completion(true); return }
+                // An empty scope is a no-op, not a successful bulk mutation.
+                guard !ids.isEmpty else { completion(.noUnreadArticles); return }
                 guard let mutation = await sessionCoordinator.responsiveResult(
                     for: core,
                     { try core.setReadStateBulk(articleIds: ids, read: true) }
-                ) else { return }
+                ) else { completion(.failed); return }
+                guard self.core === core,
+                      self.readLifecycle.session == session,
+                      self.readLifecycle.articleGeneration == originGeneration
+                else {
+                    completion(.failed)
+                    return
+                }
                 switch mutation {
                 case .success:
+                    // The durable mutation may already have completed. Never reload or
+                    // navigate a newer scope with the old request's completion.
+                    guard self.scope == originScope else { completion(.marked); return }
                     self.markMeaningfulInteraction()
                     self.loadNavigationAndCounts { [weak self] in
-                        self?.loadVisibleArticles(resetSnapshot: true)
-                        self?.requestScrollReset()
+                        guard let self,
+                              self.core === core,
+                              self.readLifecycle.session == session,
+                              self.readLifecycle.articleGeneration == originGeneration,
+                              self.scope == originScope
+                        else { return }
+                        self.loadVisibleArticles(resetSnapshot: true)
+                        self.requestScrollReset()
                     }
-                    completion(true)
-                case let .failure(error): self.errorMessage = IOSErrorPresentation.message(for: error, context: .articleAction)
-                    completion(false)
+                    completion(.marked)
+                case let .failure(error):
+                    if self.scope == originScope {
+                        self.errorMessage = IOSErrorPresentation.message(for: error, context: .articleAction)
+                    }
+                    completion(.failed)
                 }
             case let .failure(error):
-                self.errorMessage = IOSErrorPresentation.message(for: error, context: .contentLoad)
-                completion(false)
+                if self.scope == originScope {
+                    self.errorMessage = IOSErrorPresentation.message(for: error, context: .contentLoad)
+                }
+                completion(.failed)
             }
         }
     }

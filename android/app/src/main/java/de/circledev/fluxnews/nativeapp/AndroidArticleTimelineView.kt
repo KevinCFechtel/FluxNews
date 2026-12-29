@@ -73,6 +73,38 @@ internal fun AndroidArticleTimeline(
     ) {
         preferencesFlow.collect { value = it }
     }
+    val listState = rememberLazyListState()
+    val scrolloverTracker = remember { AndroidScrolloverTracker() }
+
+    // Synchronize the store origin before any suspending scroll work. This effect
+    // must also run while article preferences are still loading.
+    LaunchedEffect(selection, sessionGeneration, accountKey) {
+        val current = store.state.value
+        val sameContext =
+            current.selection == selection &&
+                current.sessionGeneration == sessionGeneration
+        if (sameContext) return@LaunchedEffect
+
+        val wasScrolled =
+            listState.firstVisibleItemIndex != 0 ||
+                listState.firstVisibleItemScrollOffset != 0
+        if (wasScrolled) {
+            scrolloverTracker.beginProgrammaticScroll(listState.firstVisibleItemIndex)
+        } else {
+            scrolloverTracker.synchronizeIdlePosition(0)
+        }
+        try {
+            store.acknowledgePendingNewDataForScope(selection.scope, categoryFeedIds)
+            // reset publishes selection/generation before its page loader suspends.
+            store.reset(selection)
+            if (wasScrolled) listState.scrollToItem(0)
+        } finally {
+            if (wasScrolled) {
+                scrolloverTracker.endProgrammaticScroll(listState.firstVisibleItemIndex)
+            }
+        }
+    }
+
     val loadedArticlePreferences = articlePreferences ?: return
     var pendingDownloadChoice by remember {
         mutableStateOf<AndroidArticleMediaActionState?>(null)
@@ -85,9 +117,7 @@ internal fun AndroidArticleTimeline(
         scope = selection.scope,
         categoryFeedIds = categoryFeedIds,
     )
-    val listState = rememberLazyListState()
     val nextCursor by rememberUpdatedState(state.nextCursor)
-    val scrolloverTracker = remember { AndroidScrolloverTracker() }
     val actionScope = rememberCoroutineScope()
     val actionSnackbar = remember { SnackbarHostState() }
     val minifluxUrlError = stringResource(R.string.audit_miniflux_url)
@@ -315,27 +345,6 @@ internal fun AndroidArticleTimeline(
                     store.enqueueScrolloverInteractionComplete()
                 }
             }
-    }
-
-    LaunchedEffect(selection, sessionGeneration, accountKey) {
-        val current = store.state.value
-        val sameContext =
-            current.selection == selection &&
-                current.sessionGeneration == sessionGeneration
-        if (sameContext) return@LaunchedEffect
-
-        if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
-            scrolloverTracker.beginProgrammaticScroll(listState.firstVisibleItemIndex)
-            try {
-                listState.scrollToItem(0)
-            } finally {
-                scrolloverTracker.endProgrammaticScroll(listState.firstVisibleItemIndex)
-            }
-        } else {
-            scrolloverTracker.synchronizeIdlePosition(0)
-        }
-        store.acknowledgePendingNewDataForScope(selection.scope, categoryFeedIds)
-        store.reset(selection)
     }
 
     LaunchedEffect(

@@ -229,10 +229,11 @@ Its semantics are:
 - All News, Starred, Search, and Listening List do not invent a `Next` target;
 - there is no wrap-around at the end;
 - if no next sibling exists, the `& Next` action is unavailable;
-- mutation must succeed before navigation occurs;
+- navigation requires at least one unread article to be marked successfully; a scope with no unread articles is a no-op and never continues;
+- if the originating scope/selection changes while the asynchronous mutation is running, its completion cannot navigate or publish into the newer scope;
 - plain `Mark All as Read` never changes scope.
 
-A long press on `Mark All as Read` or `Mark All as Read & Next` executes the scope-level mark-as-read immediately without the confirmation dialog: on `Mark All as Read` as `Mark All as Read & Next` when a next scope exists and otherwise as plain `Mark All as Read` without changing scope; on `Mark All as Read & Next` always as that workflow (the action only exists when a next scope exists). The long press is an additional shortcut on directly presented action slots only (overflow menus do not support the gesture); the configurable actions with their confirmation dialogs remain the discoverable path, and platforms expose the shortcut to assistive technology (Android custom accessibility action, iOS accessibility hint). Both platforms describe the shortcut in the Action Bar settings at the configured mark-all-read options.
+A long press on `Mark All as Read` or `Mark All as Read & Next` executes that button's own workflow immediately without the confirmation dialog; the long press only skips the dialog and never changes what the button does. `Mark All as Read` marks the current scope read without changing scope (it never continues to a next scope); `Mark All as Read & Next` marks the current scope read and navigates to the next scope (the action only exists when a next scope exists). The long press is an additional shortcut on directly presented action slots only (overflow menus do not support the gesture); the configurable actions with their confirmation dialogs remain the discoverable path, and platforms expose the shortcut to assistive technology (Android custom accessibility action, iOS accessibility hint). Both platforms describe the shortcut in the Action Bar settings with a per-button hint at the configured mark-all-read options. An unread-free scope never continues, and a stale origin cannot trigger navigation.
 
 ## 9. Semantic mobile actions and overflow
 

@@ -1412,16 +1412,22 @@ Existing native `articleListActionIDs` presence wins, including an explicitly
 empty native selection.
 
 A long press on a directly presented **Mark All as Read** or **Mark All as Read
-and Continue** action executes the mark-read workflow immediately without the
-confirmation dialog: on **Mark All as Read** as **Mark All as Read and Continue**
-when a following visible feed/category scope exists, otherwise as plain
-**Mark All as Read**; on **Mark All as Read and Continue** always as that
-workflow. The gesture is an additional shortcut on direct action slots only
-(More menu content does not support it); the configurable actions with their
-confirmation dialogs remain the discoverable path. VoiceOver users receive an
+and Continue** action executes that button's own workflow immediately without
+the confirmation dialog; the long press only skips the dialog and never changes
+what the button does. **Mark All as Read** marks the current scope read without
+changing scope (it never continues to a following feed/category);
+**Mark All as Read and Continue** marks the current scope read and navigates to
+the next scope only after at least one unread article was marked. An unread-free
+scope is a no-op and never continues. The origin scope, article generation and
+Core session are captured before the asynchronous query/mutation; a superseding
+scope/generation/session suppresses stale writes where possible and always
+suppresses stale reloads and navigation. The gesture is an additional shortcut on
+direct action slots only (More menu content does not support it); the
+configurable actions with their confirmation dialogs remain the discoverable path. VoiceOver users receive an
 accessibility hint on the buttons, and the execution emits warning sensory
-feedback. The Action Bar settings screen shows the same hint at the configured
-mark-all-read options. (Added 28 December 2026, issue #251.)
+feedback. The Action Bar settings screen shows a per-button hint at the
+configured mark-all-read options. (Added 28 December 2026, issue #251; per-button
+semantics clarified the same day.)
 
 
 The post-widget-configuration D9-A follow-up additionally imports Flutter's

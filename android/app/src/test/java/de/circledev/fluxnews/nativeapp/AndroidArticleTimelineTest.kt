@@ -1341,7 +1341,7 @@ class AndroidArticleTimelineTest {
         )
         store.reset(selection)
 
-        assertTrue(store.markCurrentScopeAsRead())
+        assertEquals(AndroidMarkReadOutcome.Marked, store.markCurrentScopeAsRead())
 
         assertEquals(2, pageCalls)
         assertEquals(1, queries.size)
@@ -1351,6 +1351,99 @@ class AndroidArticleTimelineTest {
         assertEquals(listOf(71L to listOf(2L, 1L)), writes)
         assertTrue(store.state.value.articles.isEmpty())
         assertEquals(0uL, store.state.value.total)
+    }
+
+    @Test
+    fun markCurrentScopeReadWithNoUnreadIdsIsNoOpNotMutationSuccess() = runBlocking {
+        var pageCalls = 0
+        var writes = 0
+        val store = AndroidArticleTimelineStore(
+            pageLoader = { _, _ ->
+                pageCalls += 1
+                ArticlePage(
+                    articles = listOf(article(1)),
+                    total = 1uL,
+                    nextCursor = null,
+                )
+            },
+            activeSessionGeneration = { 75L },
+            scopeUnreadIdsLoader = { _, _ -> emptyList() },
+            scopeReadWriter = { _, _ -> writes += 1 },
+            testOnly = Unit,
+        )
+        store.reset(AndroidArticleTimelineSelection(AndroidNewsScope.Category(7, "Category")))
+
+        assertEquals(AndroidMarkReadOutcome.NoUnreadArticles, store.markCurrentScopeAsRead())
+        assertEquals(0, writes)
+        assertEquals(1, pageCalls)
+    }
+
+    @Test
+    fun markCurrentScopeReadRejectsMismatchedVisibleSelectionBeforeQuerying() = runBlocking {
+        var queries = 0
+        var writes = 0
+        val store = AndroidArticleTimelineStore(
+            pageLoader = { _, _ ->
+                ArticlePage(
+                    articles = listOf(article(1)),
+                    total = 1uL,
+                    nextCursor = null,
+                )
+            },
+            activeSessionGeneration = { 76L },
+            scopeUnreadIdsLoader = { _, _ ->
+                queries += 1
+                listOf(1L)
+            },
+            scopeReadWriter = { _, _ -> writes += 1 },
+            testOnly = Unit,
+        )
+        store.reset(AndroidArticleTimelineSelection(AndroidNewsScope.All))
+        val visibleSelection = AndroidArticleTimelineSelection(
+            scope = AndroidNewsScope.Category(7, "Category"),
+        )
+
+        assertEquals(
+            AndroidMarkReadOutcome.Failed,
+            store.markCurrentScopeAsRead(expectedSelection = visibleSelection),
+        )
+        assertEquals(0, queries)
+        assertEquals(0, writes)
+    }
+
+    @Test
+    fun markCurrentScopeReadRejectsStaleOriginGenerationBeforeQuerying() = runBlocking {
+        var queries = 0
+        var writes = 0
+        val store = AndroidArticleTimelineStore(
+            pageLoader = { _, _ ->
+                ArticlePage(
+                    articles = listOf(article(1)),
+                    total = 1uL,
+                    nextCursor = null,
+                )
+            },
+            activeSessionGeneration = { 77L },
+            scopeUnreadIdsLoader = { _, _ ->
+                queries += 1
+                listOf(1L)
+            },
+            scopeReadWriter = { _, _ -> writes += 1 },
+            testOnly = Unit,
+        )
+        val selection = AndroidArticleTimelineSelection(AndroidNewsScope.All)
+        store.reset(selection)
+        val staleGeneration = store.state.value.queryGeneration + 1
+
+        assertEquals(
+            AndroidMarkReadOutcome.Failed,
+            store.markCurrentScopeAsRead(
+                expectedSelection = selection,
+                expectedGeneration = staleGeneration,
+            ),
+        )
+        assertEquals(0, queries)
+        assertEquals(0, writes)
     }
 
     @Test
@@ -1372,7 +1465,10 @@ class AndroidArticleTimelineTest {
         )
         store.reset(AndroidArticleTimelineSelection(AndroidNewsScope.Feed(1, 7, "Current")))
 
-        assertTrue(store.markCurrentScopeAsRead(reloadCurrentScope = false))
+        assertEquals(
+            AndroidMarkReadOutcome.Marked,
+            store.markCurrentScopeAsRead(reloadCurrentScope = false),
+        )
 
         assertEquals(1, pageCalls)
         assertEquals(AndroidNewsScope.Feed(1, 7, "Current"), store.state.value.selection?.scope)
@@ -1397,7 +1493,7 @@ class AndroidArticleTimelineTest {
         )
         store.reset(AndroidArticleTimelineSelection(AndroidNewsScope.All))
 
-        assertFalse(store.markCurrentScopeAsRead())
+        assertEquals(AndroidMarkReadOutcome.Failed, store.markCurrentScopeAsRead())
         assertEquals(1, pageCalls)
         assertEquals(listOf(1L), store.state.value.articles.map { it.id })
     }
@@ -1438,7 +1534,7 @@ class AndroidArticleTimelineTest {
         )
         releaseLoader.complete(Unit)
 
-        assertFalse(markAll.await())
+        assertEquals(AndroidMarkReadOutcome.Failed, markAll.await())
         assertEquals(0, writes)
         assertEquals(AndroidNewsScope.Feed(9, 4, "Other"), store.state.value.selection?.scope)
     }
