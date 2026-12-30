@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Manual FluxNews Markdown reader fixture.
+  Serve this file over HTTP(S) and subscribe Miniflux to the resulting URL.
+  The content encoded elements contain Markdown source in CDATA.
+  If a construct differs, inspect the content returned by the Miniflux API first.
+-->
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>FluxNews Markdown Reader Test Feed</title>
+    <link>https://example.test/markdown-reader</link>
+    <description>Manual test articles for the shared Markdown reader</description>
+    <language>en</language>
+    <lastBuildDate>Wed, 01 Jan 2025 12:00:00 +0000</lastBuildDate>
+    <generator>FluxNews manual test fixture</generator>
+    <docs>https://www.rssboard.org/rss-specification</docs>
+    <atom:link href="https://example.test/markdown-reader.rss" rel="self" type="application/rss+xml" />
+
+    <!-- MD01: Expect headings, paragraphs, nested emphasis, code, a quote, and a horizontal rule. -->
+    <item>
+      <title>MD01 Core CommonMark</title>
+      <link>https://example.test/markdown/01-core</link>
+      <guid isPermaLink="false">fluxnews-markdown-01</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>CommonMark blocks and inline styles</description>
+      <content:encoded><![CDATA[# Core CommonMark
+
+A paragraph with **bold**, *italic*, ***bold italic***, `inline code`, and ~~strikethrough~~.
+
+## Heading level two
+
+### Heading level three
+
+#### Heading level four
+
+##### Heading level five
+
+###### Heading level six
+
+> Quote with **bold** and [a link](https://example.test/quote).
+>
+> - Quoted list item
+
+```rust
+fn main() {
+    println!("Hello from Markdown");
+}
+```
+
+    indented code <tag> & text
+
+---
+
+Paragraph after a horizontal rule.
+]]></content:encoded>
+    </item>
+
+    <!-- MD02: Expect inline, reference, relative, absolute, and autolink links plus linked images. -->
+    <item>
+      <title>MD02 Links images and references</title>
+      <link>https://example.test/markdown/02-links</link>
+      <guid isPermaLink="false">fluxnews-markdown-02</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Links images and reference definitions</description>
+      <content:encoded><![CDATA[# Links and images
+
+[Relative link](/relative) and [absolute link](https://example.test/absolute).
+
+[Reference link][reference] and ![Reference image][reference-image].
+
+<https://example.test/autolink>
+
+[![Linked image](https://placehold.co/602x400/png)](https://example.test/linked-image)
+
+[reference]: https://example.test/reference
+[reference-image]: https://placehold.co/603x400/png
+]]></content:encoded>
+    </item>
+
+    <!-- MD03: Expect strikethrough to combine with nested styles and preserve the image. -->
+    <item>
+      <title>MD03 Nested strikethrough</title>
+      <link>https://example.test/markdown/03-strikethrough</link>
+      <guid isPermaLink="false">fluxnews-markdown-03</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Nested strikethrough formatting</description>
+      <content:encoded><![CDATA[# Strikethrough nesting
+
+~~Deleted **bold** *italic* `code` [link](https://example.test/strike)~~ after.
+
+~~![Strike image](https://placehold.co/604x400/png)~~ and plain text.
+]]></content:encoded>
+    </item>
+
+    <!-- MD04: Expect ordered and nested lists plus read-only task state, including empty tasks. -->
+    <item>
+      <title>MD04 Lists and task state</title>
+      <link>https://example.test/markdown/04-lists</link>
+      <guid isPermaLink="false">fluxnews-markdown-04</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Ordered nested and task lists</description>
+      <content:encoded><![CDATA[# Lists and task state
+
+1. Ordered one
+2. Ordered two
+   - Nested bullet
+   - Another nested bullet
+3. Ordered three
+
+1. [ ] Ordered unchecked
+2. [x] Ordered checked
+
+- [ ] Unchecked task
+- [x] Checked task
+- [X] Uppercase checked task
+- Plain bullet
+
+* [ ] Loose unchecked
+
+* [x] Loose checked
+
+* Plain loose item
+
+- parent
+  - [x] nested checked child
+- [ ] sibling
+
+## Empty tasks
+
+- [ ]
+- [x]
+]]></content:encoded>
+    </item>
+
+    <!-- MD05: Expect simplified table rows, retained links and images, and a simplified notice. -->
+    <item>
+      <title>MD05 Pipe table fallback</title>
+      <link>https://example.test/markdown/05-tables</link>
+      <guid isPermaLink="false">fluxnews-markdown-05</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Simplified pipe table rendering</description>
+      <content:encoded><![CDATA[# Pipe tables
+
+| Left | Right | Extra |
+| :--- | ---: | :---: |
+| **Bold** | ~~Strike~~ | `Code` |
+| [Link](https://example.test/table) |  |  |
+|  | ![Image only](https://placehold.co/605x400/png) |  |
+|  |  |  |
+
+After the table.
+]]></content:encoded>
+    </item>
+
+    <!-- MD06: Expect separate terms and definitions, loose and nested definitions, and preserved images. -->
+    <item>
+      <title>MD06 Definition lists</title>
+      <link>https://example.test/markdown/06-definitions</link>
+      <guid isPermaLink="false">fluxnews-markdown-06</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Basic loose nested and image definition lists</description>
+      <content:encoded><![CDATA[# Definition lists
+
+apple
+:   red fruit
+:   computer **company**
+
+orange
+:   orange fruit
+:   telecom company
+
+## Loose definitions
+
+loose term
+
+:   first loose definition
+
+:   second loose definition with [link](https://example.test/definition)
+
+## Images in definitions
+
+Image term ![Term image](https://placehold.co/607x400/png)
+:   Image definition ![Definition image](https://placehold.co/608x400/png)
+
+## Nested definitions
+
+level one
+: l1
+    level two
+    : l2
+        level three
+        : l3
+]]></content:encoded>
+    </item>
+
+    <!-- MD07: Expect YAML metadata and heading attributes to be hidden from the reader. -->
+    <item>
+      <title>MD07 YAML metadata and heading attributes</title>
+      <link>https://example.test/markdown/07-yaml-metadata</link>
+      <guid isPermaLink="false">fluxnews-markdown-07</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Suppressed YAML metadata and ignored heading attributes</description>
+      <content:encoded><![CDATA[---
+title: HIDDEN_YAML_METADATA
+author: FluxNews Test
+---
+
+# Visible YAML body {#custom-id .large key=value}
+
+Metadata must not appear. Heading attributes must not appear.
+]]></content:encoded>
+    </item>
+
+    <!-- MD08: Expect a metadata-only article to produce no reader blocks or preview text. -->
+    <item>
+      <title>MD08 Metadata only control</title>
+      <link>https://example.test/markdown/08-metadata-only</link>
+      <guid isPermaLink="false">fluxnews-markdown-08</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Metadata-only suppression control</description>
+      <content:encoded><![CDATA[---
+title: HIDDEN_METADATA_ONLY
+---
+]]></content:encoded>
+    </item>
+
+    <!-- MD09: Expect plus-delimited metadata to be hidden while the body remains visible. -->
+    <item>
+      <title>MD09 Plus-delimited metadata</title>
+      <link>https://example.test/markdown/09-plus-metadata</link>
+      <guid isPermaLink="false">fluxnews-markdown-09</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Suppressed plus-delimited metadata</description>
+      <content:encoded><![CDATA[+++
+title: HIDDEN_PLUS_METADATA
+author: FluxNews Test
++++
+
+# Visible plus body
+
+Plus metadata must not appear.
+]]></content:encoded>
+    </item>
+
+    <!-- MD10: Expect unclosed metadata to remain ordinary CommonMark content rather than being suppressed. -->
+    <item>
+      <title>MD10 Unclosed metadata control</title>
+      <link>https://example.test/markdown/10-unclosed-metadata</link>
+      <guid isPermaLink="false">fluxnews-markdown-10</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Unclosed metadata delimiter control</description>
+      <content:encoded><![CDATA[---
+title: UNCLOSED_YAML_METADATA
+
+After the unclosed delimiter.
+]]></content:encoded>
+    </item>
+
+    <!-- MD11: Expect Markdown-first mixed HTML, decoded escapes and entities, and reference handling. -->
+    <item>
+      <title>MD11 Mixed source and references</title>
+      <link>https://example.test/markdown/11-mixed</link>
+      <guid isPermaLink="false">fluxnews-markdown-11</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Mixed Markdown HTML escapes entities and references</description>
+      <content:encoded><![CDATA[# Mixed source and references
+
+**Markdown before raw HTML** and <span>raw HTML span</span>.
+
+Escaped \*literal\* and entity &amp; plus numeric &#65;.
+
+[Used reference][used]. An unused definition follows.
+
+[used]: https://example.test/used
+[unused]: https://example.test/unused
+]]></content:encoded>
+    </item>
+
+    <!-- MD12: Expect no dedicated semantics for the listed unsupported extensions. -->
+    <item>
+      <title>MD12 Unsupported extensions control</title>
+      <link>https://example.test/markdown/12-unsupported</link>
+      <guid isPermaLink="false">fluxnews-markdown-12</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Negative controls for unselected Markdown extensions</description>
+      <content:encoded><![CDATA[# Unsupported extensions control
+
+Wiki [[WikiLink]] and math $E=mc^2$ and superscript X^2^ and subscript H~2~O.
+
+Smart punctuation: "double" 'single' ... and -- dashes.
+
+Footnote marker[^1] without a definition.
+
+> [!NOTE]
+> This is an ordinary quote, not a GFM alert.
+]]></content:encoded>
+    </item>
+
+    <!-- MD13: Expect the established HTML path, preserved block structure, and read-only input mapping. -->
+    <item>
+      <title>MD13 HTML rendering control</title>
+      <link>https://example.test/markdown/13-html-control</link>
+      <guid isPermaLink="false">fluxnews-markdown-13</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>HTML-first rendering and regression controls</description>
+      <content:encoded><![CDATA[<article>
+<h2>HTML control</h2>
+<p>**literal** stays literal while <strong>HTML bold</strong> renders.</p>
+<a href="https://example.test/html-block"><p>First linked block</p><p>Second linked block</p></a>
+<a href="https://example.test/html-image"><img src="https://placehold.co/609x400/png" alt="HTML linked image">HTML caption</a>
+<table><caption>HTML <strong>caption</strong></caption><img src="https://placehold.co/610x400/png" alt="Orphan"><tr><td>Cell A</td><td>Cell B</td></tr></table>
+<ul><li><input type="checkbox" checked>Enabled input</li><li><input disabled type="checkbox" checked>Read-only input</li></ul>
+</article>
+]]></content:encoded>
+    </item>
+
+    <!-- MD14: Expect one literal plaintext paragraph without Markdown conversion. -->
+    <item>
+      <title>MD14 Single plaintext control</title>
+      <link>https://example.test/markdown/14-plaintext-single</link>
+      <guid isPermaLink="false">fluxnews-markdown-14</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Single-paragraph plaintext detection control</description>
+      <content:encoded><![CDATA[Plaintext control with [brackets] and a single * marker.]]></content:encoded>
+    </item>
+
+    <!-- MD15: Expect the current multi-paragraph heuristic to produce two Markdown paragraphs. -->
+    <item>
+      <title>MD15 Multiple plaintext ambiguity control</title>
+      <link>https://example.test/markdown/15-plaintext-multiple</link>
+      <guid isPermaLink="false">fluxnews-markdown-15</guid>
+      <pubDate>Wed, 01 Jan 2025 12:00:00 +0000</pubDate>
+      <description>Multi-paragraph plaintext detection control</description>
+      <content:encoded><![CDATA[First plaintext paragraph
+
+Second plaintext paragraph]]></content:encoded>
+    </item>
+  </channel>
+</rss>

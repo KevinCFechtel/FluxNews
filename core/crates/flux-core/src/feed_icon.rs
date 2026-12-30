@@ -207,7 +207,11 @@ fn decode_data_url(value: &str) -> Option<DecodedIcon> {
 }
 
 fn render_svg(bytes: &[u8]) -> Option<RgbaImage> {
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).ok()?;
+    // usvg 0.51 moved font and image href resolution from Options into Resolvers.
+    // Defaults preserve the previous behavior: no fonts loaded, default href handling.
+    let options = usvg::Options::default();
+    let resolvers = usvg::Resolvers::default();
+    let tree = usvg::Tree::from_data(bytes, &options, &resolvers).ok()?;
     let size = tree.size();
     let scale = (SIZE as f32 / size.width()).min(SIZE as f32 / size.height());
     let mut pixmap = Pixmap::new(SIZE, SIZE)?;
