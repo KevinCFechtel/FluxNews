@@ -986,6 +986,7 @@ Current native implementation direction for E5-C/E5-D:
 - Android persists a credential-free SQLite projection in `flux-native/widget` and publishes complete retained timelines into it using paged Core reads rather than a fixed article limit.
 - Projection generations are atomically switched so a launcher never reads a partially written database; feed icons are stored once per feed/variant instead of once per article.
 - Local read/star mutations refresh the projection through the existing single Core event consumer, avoiding a second competing Core event collector.
+- The provider re-applies the current projection roughly every 30 minutes via `updatePeriodMillis`/`onUpdate` (projection files only; no Core session and no sync), so a stale launcher header self-heals when individual updates are lost.
 - The production provider identity remains `de.circle_dev.flux_news.FluxNewsWidgetProvider`.
 - The large widget uses `RemoteViewsService`/`RemoteViewsFactory` collection semantics; compact sizes show scope/count/last-sync status.
 - Each widget ID stores its own scope/read-filter/sort configuration.

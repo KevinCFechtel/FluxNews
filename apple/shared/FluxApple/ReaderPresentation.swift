@@ -122,8 +122,68 @@ struct ReaderDocumentContent: View {
 
 }
 
+enum ReaderInlinePresentation {
+    static func text(_ inlines: [ReaderInline]) -> AttributedString {
+        inlines.reduce(into: AttributedString()) { result, inline in
+            switch inline {
+            case let .text(text): result += AttributedString(text)
+            case let .bold(inlines):
+                var attributed = text(inlines)
+                addingInlinePresentationIntent(.stronglyEmphasized, to: &attributed)
+                result += attributed
+            case let .italic(inlines):
+                var attributed = text(inlines)
+                addingInlinePresentationIntent(.emphasized, to: &attributed)
+                result += attributed
+            case let .code(text):
+                var attributed = AttributedString(text)
+                attributed.font = .system(.body, design: .monospaced)
+                result += attributed
+            case let .link(url, inlines):
+                var attributed = text(inlines)
+                attributed.link = URL(string: url)
+                result += attributed
+            case let .strikethrough(inlines):
+                var attributed = text(inlines)
+                attributed.strikethroughStyle = .single
+                result += attributed
+            }
+        }
+    }
+
+    private static func addingInlinePresentationIntent(
+        _ intent: InlinePresentationIntent,
+        to attributed: inout AttributedString
+    ) {
+        let updatedRuns = attributed.runs.map { run in
+            (run.range, (run.inlinePresentationIntent ?? []).union(intent))
+        }
+        for (range, updatedIntent) in updatedRuns {
+            attributed[range].inlinePresentationIntent = updatedIntent
+        }
+    }
+}
+
+// .checkbox is macOS-only. iOS keeps the read-only Toggle and its state
+// semantics while drawing the marker with an available symbol.
+#if !os(macOS)
+private struct ReaderTaskCheckboxToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+            .foregroundStyle(.secondary)
+            .frame(width: 20, height: 20)
+    }
+}
+#endif
+
 private struct ReaderBlocksView: View {
     let blocks: [ReaderBlock]
+    let paragraphFont: Font?
+
+    init(blocks: [ReaderBlock], paragraphFont: Font? = nil) {
+        self.blocks = blocks
+        self.paragraphFont = paragraphFont
+    }
 
     var body: some View {
         ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in blockView(block) }
@@ -133,23 +193,53 @@ private struct ReaderBlocksView: View {
     private func blockView(_ block: ReaderBlock) -> some View {
         switch block {
         case let .paragraph(inlines):
-            Text(readerText(inlines)).font(.body).fixedSize(horizontal: false, vertical: true)
+            Text(ReaderInlinePresentation.text(inlines)).font(paragraphFont ?? .body).fixedSize(horizontal: false, vertical: true)
         case let .heading(level, inlines):
-            Text(readerText(inlines)).font(level <= 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline).fixedSize(horizontal: false, vertical: true)
+            Text(ReaderInlinePresentation.text(inlines)).font(level <= 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline).fixedSize(horizontal: false, vertical: true)
         case let .image(url, alt, link):
             ReaderImage(url: url, alt: alt, link: link)
         case let .listBlock(ordered, items):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .top, spacing: 8) {
-                        Text(ordered ? "\(index + 1)." : "•").foregroundStyle(.secondary)
-                        ReaderBlocksView(blocks: item.blocks)
+                        if ordered {
+                            Text("\(index + 1).").foregroundStyle(.secondary)
+                        }
+                        if let checked = item.taskListChecked {
+                            #if os(macOS)
+                            Toggle(isOn: .constant(checked), label: { EmptyView() })
+                                .toggleStyle(.checkbox)
+                                .disabled(true)
+                                .frame(width: 20, height: 20)
+                                .accessibilityLabel(Text(readerBlocksText(item.blocks)))
+                            #else
+                            Toggle(isOn: .constant(checked), label: { EmptyView() })
+                                .toggleStyle(ReaderTaskCheckboxToggleStyle())
+                                .disabled(true)
+                                .accessibilityLabel(Text(readerBlocksText(item.blocks)))
+                            #endif
+                        } else if !ordered {
+                            Text("•").foregroundStyle(.secondary)
+                        }
+                        ReaderBlocksView(blocks: item.blocks, paragraphFont: paragraphFont)
                     }
                 }
             }
             .padding(.leading, 12)
+        case let .definitionList(items):
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        ReaderBlocksView(blocks: item.term, paragraphFont: .headline)
+                        ForEach(Array(item.definitions.enumerated()), id: \.offset) { _, definition in
+                            ReaderBlocksView(blocks: definition.blocks)
+                                .padding(.leading, 16)
+                        }
+                    }
+                }
+            }
         case let .quote(blocks):
-            ReaderBlocksView(blocks: blocks)
+            ReaderBlocksView(blocks: blocks, paragraphFont: paragraphFont)
                 .padding(.leading, 16)
                 .overlay(alignment: .leading) { Rectangle().fill(.secondary.opacity(0.45)).frame(width: 3) }
                 .foregroundStyle(.secondary)
@@ -166,20 +256,41 @@ private struct ReaderBlocksView: View {
         }
     }
 
-    private func readerText(_ inlines: [ReaderInline]) -> AttributedString {
-        inlines.reduce(into: AttributedString()) { result, inline in
+    private func readerInlinePlainText(_ inlines: [ReaderInline]) -> String {
+        inlines.map { inline in
             switch inline {
-            case let .text(text): result += AttributedString(text)
-            case let .bold(inlines):
-                var text = readerText(inlines); text.inlinePresentationIntent = .stronglyEmphasized; result += text
-            case let .italic(inlines):
-                var text = readerText(inlines); text.inlinePresentationIntent = .emphasized; result += text
-            case let .code(text):
-                var text = AttributedString(text); text.font = .system(.body, design: .monospaced); result += text
-            case let .link(url, inlines):
-                var text = readerText(inlines); text.link = URL(string: url); result += text
+            case let .text(text), let .code(text):
+                text
+            case let .bold(inlines), let .italic(inlines), let .link(_, inlines), let .strikethrough(inlines):
+                readerInlinePlainText(inlines)
             }
-        }
+        }.joined()
+    }
+
+    private func readerBlocksText(_ blocks: [ReaderBlock]) -> String {
+        blocks.map { block in
+            switch block {
+            case let .paragraph(inlines), let .heading(_, inlines):
+                readerInlinePlainText(inlines)
+            case let .image(_, alt, _):
+                alt ?? ""
+            case let .listBlock(_, items):
+                items.map { readerBlocksText($0.blocks) }.joined(separator: " ")
+            case let .quote(blocks):
+                readerBlocksText(blocks)
+            case let .codeBlock(text):
+                text
+            case .horizontalRule:
+                ""
+            case let .externalContent(url, label):
+                label ?? url
+            case let .definitionList(items):
+                items.map { item in
+                    let definitions = item.definitions.map { readerBlocksText($0.blocks) }.joined(separator: " ")
+                    return [readerBlocksText(item.term), definitions].joined(separator: " ")
+                }.joined(separator: " ")
+            }
+        }.joined(separator: " ")
     }
 }
 

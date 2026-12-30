@@ -2,9 +2,10 @@ use std::cell::RefCell;
 
 use html5ever::{parse_document, tendril::TendrilSink};
 
+use crate::article_content;
 use crate::html_dom::{Dom, Handle, NodeData};
 
-pub const PROCESSING_VERSION: i64 = 2;
+pub const PROCESSING_VERSION: i64 = 4;
 pub const PREVIEW_LIMIT: usize = 1000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,7 +25,10 @@ const BLOCKS: &[&str] = &[
     "article",
     "aside",
     "blockquote",
+    "dd",
     "div",
+    "dl",
+    "dt",
     "figcaption",
     "figure",
     "footer",
@@ -49,13 +53,15 @@ const BLOCKS: &[&str] = &[
 const IMAGE_ATTRS: &[&str] = &["data-src", "data-original", "src", "data-srcset", "srcset"];
 
 pub fn process(
-    html: &str,
+    content: &str,
     article_url: &str,
     enclosures: &[EnclosureInput],
 ) -> ProcessedArticleContent {
-    if html.trim().is_empty() {
+    if content.trim().is_empty() {
         return ProcessedArticleContent::default();
     }
+    let html_content = article_content::processing_html(content);
+    let html = html_content.as_ref();
     let base = url::Url::parse(article_url).ok();
     let dom = match std::panic::catch_unwind(|| {
         parse_document(Dom::default(), Default::default())
@@ -65,7 +71,7 @@ pub fn process(
         Ok(dom) => dom,
         Err(_) => {
             return ProcessedArticleContent {
-                preview: truncate(&collapse(html)),
+                preview: truncate(&collapse(content)),
                 image_url: enclosure_image(enclosures, base.as_ref()),
             };
         }
@@ -236,6 +242,62 @@ mod tests {
         assert_eq!(result.preview, "Before after");
         assert_eq!(result.image_url.as_deref(), Some("https://x.test/a.jpg"));
     }
+    #[test]
+    fn markdown_text_and_image_processing() {
+        let result = process(
+            "# Heading\n\nA **bold** [link](/target).\n\n![Alt](/image.jpg)",
+            "https://x.test/post",
+            &[EnclosureInput {
+                url: "/cover.jpg".into(),
+                mime_type: "image/jpeg".into(),
+            }],
+        );
+
+        assert_eq!(result.preview, "Heading\nA bold link.");
+        assert_eq!(
+            result.image_url.as_deref(),
+            Some("https://x.test/image.jpg")
+        );
+    }
+
+    #[test]
+    fn selected_markdown_extensions_update_preview_derivatives() {
+        let result = process(
+            "---\ntitle: hidden\n---\n\n# Visible {#ident .large}\n\n~~deleted~~\n\napple\n:   red fruit\n\n- [x] done\n\n| A | B |\n| --- | --- |\n| C | D |",
+            "https://x.test/post",
+            &[],
+        );
+
+        assert_eq!(
+            result.preview,
+            "Visible\ndeleted\napple\nred fruit\ndone\nA\nB\nC\nD"
+        );
+        assert!(!result.preview.contains("hidden"));
+        assert!(!result.preview.contains("ident"));
+        assert!(!result.preview.contains("large"));
+    }
+
+    #[test]
+    fn markdown_uses_enclosure_image_fallback_and_preserves_plaintext() {
+        let markdown = process(
+            "A *small* step.",
+            "https://x.test/post",
+            &[EnclosureInput {
+                url: "/cover.jpg".into(),
+                mime_type: "image/jpeg".into(),
+            }],
+        );
+        assert_eq!(markdown.preview, "A small step.");
+        assert_eq!(
+            markdown.image_url.as_deref(),
+            Some("https://x.test/cover.jpg")
+        );
+
+        let plaintext = process("First line\nSecond line", "https://x.test/post", &[]);
+        assert_eq!(plaintext.preview, "First line\nSecond line");
+        assert_eq!(plaintext.image_url, None);
+    }
+
     #[test]
     fn unicode_srcset_and_enclosure() {
         let result = process(

@@ -30,7 +30,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 
-const SCHEMA_VERSION: i64 = 24;
+pub(crate) const SCHEMA_VERSION: i64 = 26;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingSavedMediaReplication {
@@ -4413,10 +4413,13 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
     if current < 4 {
         let tx = connection.transaction().map_err(sql_error)?;
         tx.execute_batch("ALTER TABLE articles ADD COLUMN content_processing_version INTEGER NOT NULL DEFAULT 0;").map_err(sql_error)?;
+        // Retain the historical v2 marker so later content-processing
+        // migrations still rebuild rows instead of skipping them because they
+        // were stamped with the live processing version.
         let rows = {
             let mut statement = tx.prepare("SELECT id,url,raw_html_content FROM articles WHERE content_processing_version < ?1").map_err(sql_error)?;
             statement
-                .query_map([crate::article::PROCESSING_VERSION], |row| {
+                .query_map([2], |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
                         row.get::<_, String>(1)?,
@@ -4430,7 +4433,7 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
         tracing::info!(target: "storage", "article content reprocessing started");
         for (id, url, html) in &rows {
             let processed = crate::article::process(html, url, &[]);
-            tx.execute("UPDATE articles SET preview=?1,image_url=?2,content_processing_version=?3 WHERE id=?4", params![processed.preview, processed.image_url, crate::article::PROCESSING_VERSION, id]).map_err(sql_error)?;
+            tx.execute("UPDATE articles SET preview=?1,image_url=COALESCE(?2,image_url),content_processing_version=?3 WHERE id=?4", params![processed.preview, processed.image_url, 2, id]).map_err(sql_error)?;
         }
         tx.pragma_update(None, "user_version", 4)
             .map_err(sql_error)?;
@@ -4553,10 +4556,11 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
         // Processing v2 no longer includes image alt text in the article preview.
         // Only the preview text is rebuilt: image extraction is unchanged and
         // enclosure-derived image_url values must not be lost by reprocessing.
+        // Keep this step at v2; schema v25 performs the CommonMark rebuild.
         let rows = {
             let mut statement = tx.prepare("SELECT id,url,raw_html_content FROM articles WHERE content_processing_version < ?1").map_err(sql_error)?;
             statement
-                .query_map([crate::article::PROCESSING_VERSION], |row| {
+                .query_map([2], |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
                         row.get::<_, String>(1)?,
@@ -4572,7 +4576,7 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
             let processed = crate::article::process(html, url, &[]);
             tx.execute(
                 "UPDATE articles SET preview=?1,content_processing_version=?2 WHERE id=?3",
-                params![processed.preview, crate::article::PROCESSING_VERSION, id],
+                params![processed.preview, 2, id],
             )
             .map_err(sql_error)?;
         }
@@ -4580,6 +4584,78 @@ fn migrate(connection: &mut Connection) -> Result<(), CoreError> {
             .map_err(sql_error)?;
         tx.commit().map_err(sql_error)?;
         tracing::info!(target: "storage", "article preview reprocessing completed processed={}", rows.len());
+    }
+    if current < 25 {
+        let tx = connection.transaction().map_err(sql_error)?;
+        // Processing v3 introduced CommonMark reprocessing. Keep the historical
+        // v3 marker so direct upgrades also run the v26 step. Original content
+        // and existing image fallbacks are preserved; enclosure order is not
+        // reconstructed here.
+        let rows = {
+            let mut statement = tx.prepare("SELECT id,url,raw_html_content FROM articles WHERE content_processing_version < ?1").map_err(sql_error)?;
+            statement
+                .query_map([3], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(sql_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_error)?
+        };
+        tracing::info!(target: "storage", "article content reprocessing for schema 25 started");
+        for (id, url, content) in &rows {
+            let processed = crate::article::process(content, url, &[]);
+            tx.execute(
+                "UPDATE articles SET preview=?1,image_url=COALESCE(?2,image_url),content_processing_version=?3 WHERE id=?4",
+                params![processed.preview, processed.image_url, 3, id],
+            )
+            .map_err(sql_error)?;
+        }
+        tx.pragma_update(None, "user_version", 25)
+            .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)?;
+        tracing::info!(target: "storage", "article content reprocessing for schema 25 completed processed={}", rows.len());
+    }
+    if current < 26 {
+        let tx = connection.transaction().map_err(sql_error)?;
+        // Processing v4 adds the selected Markdown extensions and suppresses
+        // metadata blocks. Rebuild regenerable derivatives without replacing
+        // original content or disturbing existing image fallbacks.
+        let rows = {
+            let mut statement = tx.prepare("SELECT id,url,raw_html_content FROM articles WHERE content_processing_version < ?1").map_err(sql_error)?;
+            statement
+                .query_map([crate::article::PROCESSING_VERSION], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(sql_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(sql_error)?
+        };
+        tracing::info!(target: "storage", "article content reprocessing for Markdown extensions started");
+        for (id, url, content) in &rows {
+            let processed = crate::article::process(content, url, &[]);
+            tx.execute(
+                "UPDATE articles SET preview=?1,image_url=COALESCE(?2,image_url),content_processing_version=?3 WHERE id=?4",
+                params![
+                    processed.preview,
+                    processed.image_url,
+                    crate::article::PROCESSING_VERSION,
+                    id
+                ],
+            )
+            .map_err(sql_error)?;
+        }
+        tx.pragma_update(None, "user_version", 26)
+            .map_err(sql_error)?;
+        tx.commit().map_err(sql_error)?;
+        tracing::info!(target: "storage", "article content reprocessing for Markdown extensions completed processed={}", rows.len());
     }
     Ok(())
 }
@@ -7580,7 +7656,7 @@ mod tests {
         drop(store);
 
         let migrated = Store::open(&data, &cache, &media).unwrap();
-        assert_eq!(migrated.schema_version().unwrap(), 24);
+        assert_eq!(migrated.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(migrated.article_summary(100).unwrap().unwrap(), before);
         assert_eq!(migrated.pending_mutations().unwrap().len(), 1);
         let connection = migrated.connection.lock().unwrap();
@@ -7594,6 +7670,126 @@ mod tests {
                 .execute("UPDATE articles SET tags_json='{}' WHERE id=100", [])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn direct_v24_to_v26_migration_rebuilds_derivatives_without_replacing_source() {
+        let temp = TempDir::new().unwrap();
+        let (data, cache, media) = roots(&temp);
+        let store = Store::open(&data, &cache, &media).unwrap();
+        let markdown_source = "---\ntitle: hidden\n---\n\n# Heading {#ident .large}\n\nA **bold** ~~move~~.\n\n![Alt](/markdown.jpg)";
+        let enclosure_source = "A *small* step.";
+        let blank_source = "";
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO categories(id,title) VALUES(1,'Category'); INSERT INTO feeds(id,category_id,title) VALUES(2,1,'Feed'); INSERT INTO articles(id,feed_id,title,url,comments_url,published_at,is_read,is_starred,remote_is_read,remote_is_starred,raw_html_content,reading_time_minutes,preview,image_url,content_processing_version,tags_json) VALUES(3,2,'Markdown','https://example.test/post','','2024-01-01T00:00:00Z',0,0,0,0,'{markdown_source}',0,'stale',NULL,2,'[]'),(4,2,'Enclosure','https://example.test/other','','2024-01-01T00:00:00Z',0,0,0,0,'{enclosure_source}',0,'stale','https://cdn.test/enclosure.jpg',2,'[]'),(5,2,'Blank','https://example.test/blank','','2024-01-01T00:00:00Z',0,0,0,0,'{blank_source}',0,'stale','https://cdn.test/blank.jpg',2,'[]'); INSERT INTO enclosures(id,article_id,url,mime_type,size_bytes,remote_media_progression_seconds,remote_present) VALUES(10,4,'https://cdn.test/enclosure.jpg','image/jpeg',NULL,0,1),(9,4,'https://cdn.test/other.jpg','image/jpeg',NULL,0,1),(11,5,'https://cdn.test/blank.jpg','image/jpeg',NULL,0,1); PRAGMA user_version=24;"
+            ))
+            .unwrap();
+        drop(store);
+
+        let migrated = Store::open(&data, &cache, &media).unwrap();
+        assert_eq!(migrated.schema_version().unwrap(), SCHEMA_VERSION);
+        let markdown = migrated.article_summary(3).unwrap().unwrap();
+        assert_eq!(markdown.preview, "Heading\nA bold move.");
+        assert_eq!(
+            markdown.image_url.as_deref(),
+            Some("https://example.test/markdown.jpg")
+        );
+        let enclosure = migrated.article_summary(4).unwrap().unwrap();
+        assert_eq!(enclosure.preview, "A small step.");
+        assert_eq!(
+            enclosure.image_url.as_deref(),
+            Some("https://cdn.test/enclosure.jpg")
+        );
+        let blank = migrated.article_summary(5).unwrap().unwrap();
+        assert_eq!(blank.preview, "");
+        assert_eq!(
+            blank.image_url.as_deref(),
+            Some("https://cdn.test/blank.jpg")
+        );
+
+        // v25 writes the historical marker 3; reaching the live marker here
+        // proves that the direct upgrade also completed v26.
+        let connection = migrated.connection.lock().unwrap();
+        for (id, source) in [
+            (3, markdown_source),
+            (4, enclosure_source),
+            (5, blank_source),
+        ] {
+            let stored = connection
+                .query_row(
+                    "SELECT raw_html_content,content_processing_version FROM articles WHERE id=?1",
+                    [id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                stored,
+                (source.to_string(), crate::article::PROCESSING_VERSION)
+            );
+        }
+    }
+
+    #[test]
+    fn v26_migration_rebuilds_selected_markdown_derivatives_without_replacing_source() {
+        let temp = TempDir::new().unwrap();
+        let (data, cache, media) = roots(&temp);
+        let store = Store::open(&data, &cache, &media).unwrap();
+        let metadata_source = "---\ntitle: hidden\n---\n\n# Visible {#ident .large}\n\n~~deleted~~\n\n~~![Alt](/new.jpg)~~";
+        let enclosure_source = "apple\n:   red fruit";
+        let blank_source = "";
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO categories(id,title) VALUES(1,'Category'); INSERT INTO feeds(id,category_id,title) VALUES(2,1,'Feed'); INSERT INTO articles(id,feed_id,title,url,comments_url,published_at,is_read,is_starred,remote_is_read,remote_is_starred,raw_html_content,reading_time_minutes,preview,image_url,content_processing_version,tags_json) VALUES(3,2,'Metadata','https://example.test/post','','2024-01-01T00:00:00Z',0,0,0,0,'{metadata_source}',0,'stale','https://cdn.test/old.jpg',3,'[]'),(4,2,'Enclosure','https://example.test/other','','2024-01-01T00:00:00Z',0,0,0,0,'{enclosure_source}',0,'stale','https://cdn.test/enclosure.jpg',3,'[]'),(5,2,'Blank','https://example.test/blank','','2024-01-01T00:00:00Z',0,0,0,0,'{blank_source}',0,'stale','https://cdn.test/blank.jpg',3,'[]'); INSERT INTO enclosures(id,article_id,url,mime_type,size_bytes,remote_media_progression_seconds,remote_present) VALUES(10,4,'https://cdn.test/enclosure.jpg','image/jpeg',NULL,0,1),(9,4,'https://cdn.test/other.jpg','image/jpeg',NULL,0,1),(11,5,'https://cdn.test/blank.jpg','image/jpeg',NULL,0,1); PRAGMA user_version=25;"
+            ))
+            .unwrap();
+        drop(store);
+
+        let migrated = Store::open(&data, &cache, &media).unwrap();
+        assert_eq!(migrated.schema_version().unwrap(), SCHEMA_VERSION);
+        let metadata = migrated.article_summary(3).unwrap().unwrap();
+        assert_eq!(metadata.preview, "Visible\ndeleted");
+        assert_eq!(
+            metadata.image_url.as_deref(),
+            Some("https://example.test/new.jpg")
+        );
+        let enclosure = migrated.article_summary(4).unwrap().unwrap();
+        assert_eq!(enclosure.preview, "apple\nred fruit");
+        assert_eq!(
+            enclosure.image_url.as_deref(),
+            Some("https://cdn.test/enclosure.jpg")
+        );
+        let blank = migrated.article_summary(5).unwrap().unwrap();
+        assert_eq!(blank.preview, "");
+        assert_eq!(
+            blank.image_url.as_deref(),
+            Some("https://cdn.test/blank.jpg")
+        );
+
+        let connection = migrated.connection.lock().unwrap();
+        for (id, source) in [
+            (3, metadata_source),
+            (4, enclosure_source),
+            (5, blank_source),
+        ] {
+            let stored = connection
+                .query_row(
+                    "SELECT raw_html_content,content_processing_version FROM articles WHERE id=?1",
+                    [id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                stored,
+                (source.to_string(), crate::article::PROCESSING_VERSION)
+            );
+        }
     }
 
     #[test]

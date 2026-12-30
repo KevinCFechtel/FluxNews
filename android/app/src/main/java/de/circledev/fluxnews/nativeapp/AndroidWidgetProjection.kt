@@ -6,6 +6,7 @@ import android.util.AtomicFile
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -39,7 +40,18 @@ internal class AndroidWidgetProjectionCoordinator(
         scope.launch {
             for (generation in refreshRequests) {
                 delay(300)
-                runCatching { refreshNow(generation) }
+                try {
+                    refreshNow(generation)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    diagnostics?.record(
+                        AndroidAppLogLevel.Warning,
+                        "widget",
+                        "projection refresh failed type=" + error.javaClass.simpleName +
+                            " message=" + error.message.orEmpty(),
+                    )
+                }
             }
         }
     }
