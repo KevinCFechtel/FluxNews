@@ -1,9 +1,7 @@
 package de.circledev.fluxnews.nativeapp
 
 import android.content.Context
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import java.io.Closeable
 import java.io.File
 
 internal enum class AndroidWidgetScopeType(val storedValue: String) {
@@ -162,8 +160,7 @@ internal class AndroidWidgetProjectionReader(private val root: File) {
         val directory = store.currentDirectory() ?: return null
         val databaseFile = File(directory, DATABASE_NAME)
         if (!databaseFile.isFile) return null
-        val db = SQLiteDatabase.openDatabase(databaseFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-        return try {
+        return SQLiteDatabase.openDatabase(databaseFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             val clauses = mutableListOf<String>()
             val args = mutableListOf<String>()
             when (configuration.scopeType) {
@@ -179,14 +176,29 @@ internal class AndroidWidgetProjectionReader(private val root: File) {
             if (configuration.readFilter == AndroidWidgetReadFilter.Unread) clauses += "is_read=0"
             val where = if (clauses.isEmpty()) "" else " WHERE " + clauses.joinToString(" AND ")
             val direction = if (configuration.sortOrder == AndroidWidgetSortOrder.NewestFirst) "DESC" else "ASC"
-            val cursor = db.rawQuery(
+            db.rawQuery(
                 "SELECT id,feed_id,title,feed_title FROM articles$where ORDER BY published_at $direction,id $direction",
                 args.toTypedArray(),
-            )
-            AndroidWidgetRows(directory, db, cursor)
-        } catch (error: Exception) {
-            db.close()
-            throw error
+            ).use { cursor ->
+                // Materialize an immutable snapshot: the widget factory serves concurrent
+                // binder threads, and a shared movable cursor would mix rows between them.
+                // feedTitle is deduplicated per feed to keep the snapshot small.
+                val feedTitles = mutableMapOf<Long, String>()
+                val rows = buildList {
+                    while (cursor.moveToNext()) {
+                        val feedId = cursor.getLong(1)
+                        add(
+                            AndroidWidgetRow(
+                                id = cursor.getLong(0),
+                                feedId = feedId,
+                                title = cursor.getString(2),
+                                feedTitle = feedTitles.getOrPut(feedId) { cursor.getString(3) },
+                            ),
+                        )
+                    }
+                }
+                AndroidWidgetRows(directory, rows)
+            }
         }
     }
 
@@ -230,28 +242,20 @@ internal class AndroidWidgetProjectionReader(private val root: File) {
     }
 }
 
+/**
+ * Immutable snapshot of the widget article rows of one projection generation.
+ *
+ * The widget factory serves concurrent binder threads; everything here is read-only
+ * after construction, so rowAt and iconFile are safe to call from any thread.
+ */
 internal class AndroidWidgetRows(
     val generationDirectory: File,
-    private val database: SQLiteDatabase,
-    private val cursor: Cursor,
-) : Closeable {
-    val count: Int get() = cursor.count
+    private val rows: List<AndroidWidgetRow>,
+) {
+    val count: Int get() = rows.size
 
-    fun rowAt(position: Int): AndroidWidgetRow? {
-        if (position !in 0 until cursor.count || !cursor.moveToPosition(position)) return null
-        return AndroidWidgetRow(
-            id = cursor.getLong(0),
-            feedId = cursor.getLong(1),
-            title = cursor.getString(2),
-            feedTitle = cursor.getString(3),
-        )
-    }
+    fun rowAt(position: Int): AndroidWidgetRow? = rows.getOrNull(position)
 
     fun iconFile(feedId: Long, dark: Boolean): File =
         File(generationDirectory, "icons/$feedId-${if (dark) "dark" else "normal"}.png")
-
-    override fun close() {
-        cursor.close()
-        database.close()
-    }
 }

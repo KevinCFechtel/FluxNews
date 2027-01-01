@@ -34,6 +34,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.Collections
 import java.util.Date
 import java.util.Locale
 
@@ -247,20 +248,24 @@ private class FluxNewsWidgetFactory(
     private val context: Context,
     private val widgetId: Int,
 ) : RemoteViewsService.RemoteViewsFactory {
+    @Volatile
     private var rows: de.circledev.fluxnews.nativeapp.AndroidWidgetRows? = null
-    private val iconCache = mutableMapOf<Pair<Long, Boolean>, Bitmap?>()
+
+    // getViewAt may run on several binder threads concurrently; the synchronized map
+    // prevents corruption. Duplicate decodes for the same feed are possible but harmless.
+    private val iconCache = Collections.synchronizedMap(mutableMapOf<Pair<Long, Boolean>, Bitmap?>())
 
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
-        rows?.close()
         iconCache.clear()
         val configuration = AndroidWidgetConfigurationStore(context).read(widgetId)
+        // Immutable snapshot swap: concurrent readers only ever see a fully constructed
+        // snapshot, so row access needs no lock.
         rows = AndroidWidgetProjectionReader(AndroidStoragePaths.create(context).widget).openRows(configuration)
     }
 
     override fun onDestroy() {
-        rows?.close()
         rows = null
         iconCache.clear()
     }
@@ -268,13 +273,14 @@ private class FluxNewsWidgetFactory(
     override fun getCount(): Int = rows?.count ?: 0
 
     override fun getViewAt(position: Int): RemoteViews {
-        val row = rows?.rowAt(position)
+        val snapshot = rows ?: return RemoteViews(context.packageName, R.layout.flux_news_widget_row)
+        val row = snapshot.rowAt(position)
             ?: return RemoteViews(context.packageName, R.layout.flux_news_widget_row)
 
         return RemoteViews(context.packageName, R.layout.flux_news_widget_row).apply {
             setTextViewText(R.id.widget_row_title, row.title)
             setTextViewText(R.id.widget_row_feed, row.feedTitle)
-            bindIcon(this, row.feedId, row.feedTitle)
+            bindIcon(this, snapshot, row.feedId, row.feedTitle)
             setOnClickFillInIntent(
                 R.id.widget_row,
                 Intent().apply {
@@ -285,11 +291,16 @@ private class FluxNewsWidgetFactory(
         }
     }
 
-    private fun bindIcon(views: RemoteViews, feedId: Long, feedTitle: String) {
+    private fun bindIcon(
+        views: RemoteViews,
+        snapshot: de.circledev.fluxnews.nativeapp.AndroidWidgetRows,
+        feedId: Long,
+        feedTitle: String,
+    ) {
         val nightMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val dark = nightMode == Configuration.UI_MODE_NIGHT_YES
         val icon = iconCache.getOrPut(feedId to dark) {
-            rows?.iconFile(feedId, dark)?.takeIf(File::isFile)?.let {
+            snapshot.iconFile(feedId, dark).takeIf(File::isFile)?.let {
                 BitmapFactory.decodeFile(it.absolutePath)?.let(::circleCrop)
             }
         }
